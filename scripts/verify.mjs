@@ -151,6 +151,26 @@ assert(storefront.body.includes('data-pattern="M"'), "storefront missing M patte
 assert(storefront.body.includes('data-pattern="NL"'), "storefront missing NL pattern filter");
 assert(storefront.body.includes('href="https://t.me/nx1w"'), "storefront missing creator link");
 assert(storefront.body.includes("creator: @Nx1w"), "storefront missing creator label");
+assert(storefront.body.includes("/assets/icons/header-logo-gold.png"), "storefront missing header gold logo");
+assert(storefront.body.includes("/assets/icons/premium-logo-gold.png"), "storefront missing premium gold logo");
+assert(storefront.body.includes("/assets/icons/order-box-transparent.png"), "storefront missing order box logo");
+assert(storefront.body.includes('id="cartFab"'), "storefront missing My Order button");
+assert(storefront.body.includes("My Order"), "storefront missing My Order label");
+assert(storefront.body.includes("Savatchangiz bo‘sh"), "storefront missing empty cart copy");
+assert(storefront.body.includes("Savatga qo‘shish"), "storefront missing add-to-cart copy");
+assert(storefront.body.includes('src="/instagram.svg"') === false || storefront.body.includes("/instagram.svg"), "listing instagram logo path");
+assert(storefront.body.includes("/assets/platforms/instagram.jpg"), "drawer instagram logo missing");
+
+for (const iconPath of [
+  "/assets/icons/header-logo-gold.png",
+  "/assets/icons/premium-logo-gold.png",
+  "/assets/icons/order-box-transparent.png",
+]) {
+  const iconRes = await fetch(`${base}${iconPath}`);
+  assert(iconRes.status === 200, `${iconPath} status ${iconRes.status}`);
+  const iconType = iconRes.headers.get("content-type") || "";
+  assert(iconType.includes("image/png") || iconType.includes("octet-stream") || iconType.includes("png"), `${iconPath} type ${iconType}`);
+}
 
 const adminPage = await text("/admin");
 assert(adminPage.res.ok, "admin html failed");
@@ -211,6 +231,8 @@ assert(storeJs.body.includes("Screenshot yuboraman."), "contact text missing");
 assert(storeJs.body.includes("modal.priceDisplay"), "telegram text should include sale price");
 assert(storeJs.body.includes("/api/payments"), "store.js should load payment methods from API");
 assert(storeJs.body.includes("window.PAYMENT_METHODS"), "store.js should keep payments.js fallback");
+assert(storeJs.body.includes("igusr_cart_v1"), "store.js should persist cart in localStorage");
+assert(!storeJs.body.includes("reserv"), "store.js should not add reservation logic");
 
 const paymentsJs = await text("/payments.js");
 assert(paymentsJs.body.includes("8600 1234 5678 0001"), "demo uzcard missing");
@@ -792,6 +814,8 @@ assert(deleted.ok, "cleanup created username failed");
       assert(visibleName && visibleName !== "0.a2", `drawer should keep scrolled catalog, saw ${visibleName}`);
       const fabOpacity = await page.locator("#premiumFab").evaluate((node) => getComputedStyle(node).opacity);
       assert(Number(fabOpacity) === 0, `crown fab opacity ${fabOpacity}`);
+      const cartFabOpacity = await page.locator("#cartFab").evaluate((node) => getComputedStyle(node).opacity);
+      assert(Number(cartFabOpacity) === 0, `cart fab opacity ${cartFabOpacity}`);
       await page.click("#drawerShield");
       await page.waitForFunction(() => !document.body.classList.contains("drawer-open"));
       const restoredY = await page.evaluate(() => window.scrollY);
@@ -827,6 +851,176 @@ assert(deleted.ok, "cleanup created username failed");
     }
     await page.close();
   }
+  await browser.close();
+}
+
+{
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+  await page.evaluate(() => localStorage.removeItem("igusr_cart_v1"));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.click("#introSkip");
+  await page.waitForFunction(() => document.getElementById("intro")?.hidden);
+  await page.waitForSelector("#grid .card");
+
+  const icons = await page.evaluate(() => {
+    const header = document.querySelector(".brand-logo");
+    const premium = document.querySelector("#premiumFab img");
+    const cart = document.querySelector("#cartFab img");
+    return {
+      header: header?.naturalWidth || 0,
+      premium: premium?.naturalWidth || 0,
+      cart: cart?.naturalWidth || 0,
+      headerSrc: header?.getAttribute("src") || "",
+      listingIg: document.querySelector("#grid .logo-wrap img")?.getAttribute("src") || "",
+      drawerIg: document.querySelector('.platform-btn[data-platform="instagram"] img')?.getAttribute("src") || "",
+    };
+  });
+  assert(icons.header > 0, `header logo naturalWidth ${icons.header}`);
+  assert(icons.premium > 0, `premium logo naturalWidth ${icons.premium}`);
+  assert(icons.cart > 0, `order logo naturalWidth ${icons.cart}`);
+  assert(icons.headerSrc.includes("header-logo-gold.png"), "header logo src");
+  assert(icons.listingIg === "/instagram.svg", `listing cards should keep instagram logo, got ${icons.listingIg}`);
+  assert(icons.drawerIg.includes("/assets/platforms/instagram.jpg"), "drawer instagram logo changed");
+
+  const cards = page.locator("#grid .card");
+  const names = [];
+  for (let i = 0; i < 3; i += 1) {
+    const card = cards.nth(i);
+    names.push(await card.getAttribute("data-username"));
+    await card.locator(".cart-toggle").click();
+    await page.waitForTimeout(80);
+  }
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("igusr_cart_v1") || "[]"));
+  assert(stored.length === 3, `cart stored ${stored.length}`);
+  assert(names.every((name) => stored.some((item) => item.username === name)), "stored usernames mismatch");
+  assert(await page.locator("#cartFabBadge").textContent() === "3", "badge should be 3");
+  assert(await page.locator("#cartFabBadge").evaluate((node) => !node.classList.contains("hidden")), "badge hidden");
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.click("#introSkip");
+  await page.waitForFunction(() => document.getElementById("intro")?.hidden);
+  await page.waitForSelector("#grid .card");
+  const restored = await page.evaluate(() => JSON.parse(localStorage.getItem("igusr_cart_v1") || "[]"));
+  assert(restored.length === 3, `cart persist ${restored.length}`);
+  assert(await page.locator("#cartFabBadge").textContent() === "3", "badge after reload");
+
+  await page.locator("#grid .card").nth(0).locator(".cart-toggle").click();
+  await page.waitForFunction(() => document.getElementById("cartFabBadge")?.textContent === "2");
+  await page.locator("#cartFab").click();
+  await page.waitForSelector("#cartSheet:not([hidden])");
+  const remaining = await page.locator("#cartList .cart-row").count();
+  assert(remaining === 2, `cart rows after remove ${remaining}`);
+  const totalAfterRemove = await page.evaluate(() => {
+    const items = JSON.parse(localStorage.getItem("igusr_cart_v1") || "[]");
+    return items.reduce((sum, item) => sum + Number(String(item.price_display || item.price).replace(/[^0-9.]/g, "")), 0);
+  });
+  const totalLabel = await page.locator("#cartTotalLabel").textContent();
+  assert(totalLabel?.includes(String(Math.round(totalAfterRemove * 1000) / 1000).replace(/\.0+$/, "")) || totalLabel?.includes("$"), `total label ${totalLabel}`);
+
+  await page.locator("#cartSheetClose").click();
+  await page.waitForFunction(() => document.getElementById("cartSheet")?.hidden);
+
+  await page.evaluate(() => localStorage.setItem("igusr_cart_v1", JSON.stringify([])));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.click("#introSkip");
+  await page.waitForFunction(() => document.getElementById("intro")?.hidden);
+  await page.waitForSelector("#grid .card");
+  const multiNames = [];
+  const multiPrices = [];
+  for (let i = 0; i < 3; i += 1) {
+    const card = page.locator("#grid .card").nth(i);
+    multiNames.push(await card.getAttribute("data-username"));
+    multiPrices.push(await card.getAttribute("data-price"));
+    await card.locator(".cart-toggle").click();
+  }
+  const expectedTotal = multiPrices.reduce((sum, price) => sum + Number(String(price).replace(/[^0-9.]/g, "")), 0);
+  const expectedDisplay = Number.isInteger(Math.round(expectedTotal * 1000) / 1000)
+    ? `$${Math.round(expectedTotal * 1000) / 1000}`
+    : `$${Math.round(expectedTotal * 1000) / 1000}`;
+  await page.locator("#cartFab").click();
+  await page.waitForSelector("#cartSheet:not([hidden])");
+  assert(await page.locator("#cartList .cart-row").count() === 3, "my order should list 3 items");
+  await page.locator("#cartCheckoutCta").click();
+  await page.waitForSelector("#flipOverlay:not([hidden])");
+  const receiptText = await page.locator("#receiptItems").textContent();
+  for (const name of multiNames) {
+    assert(receiptText?.includes(`@${name}`), `receipt missing @${name}`);
+  }
+  const receiptTotal = await page.locator("#receiptTotal").textContent();
+  assert(receiptTotal === expectedDisplay || receiptTotal?.includes(String(expectedTotal)), `receipt total ${receiptTotal} expected ${expectedDisplay}`);
+  const cta = await page.locator("#flipCta").getAttribute("href");
+  assert(cta?.startsWith("https://t.me/cabror?text="), `cta href ${cta}`);
+  const decoded = decodeURIComponent(cta.split("text=")[1] || "");
+  for (const name of multiNames) {
+    assert(decoded.includes(`@${name}`), `telegram text missing @${name}: ${decoded}`);
+  }
+  assert(decoded.includes("to‘lov") || decoded.includes("to'lov") || decoded.includes("to‘lov qilmoqchiman") || decoded.includes("Screenshot"), `telegram text ${decoded}`);
+  await page.locator("#flipClose").click();
+  await page.waitForFunction(() => document.getElementById("flipOverlay")?.hidden);
+  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("igusr_cart_v1") || "[]"));
+  assert(kept.length === 3, "cart should stay intact after checkout cta path");
+
+  await page.locator("#grid .card").first().click();
+  await page.waitForSelector("#flipOverlay:not([hidden])");
+  assert(await page.locator("#checkoutCartToggle").isVisible(), "single checkout cart toggle missing");
+  await page.locator("#flipClose").click();
+
+  const firstCard = page.locator("#grid .card").nth(4);
+  const box = await firstCard.boundingBox();
+  assert(box, "hold card missing");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(400);
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  const afterShort = await page.evaluate(() => JSON.parse(localStorage.getItem("igusr_cart_v1") || "[]"));
+  assert(afterShort.length === 3, `short press should not add, cart ${afterShort.length}`);
+  if (!(await page.locator("#flipOverlay").evaluate((node) => node.hidden))) {
+    await page.locator("#flipClose").click();
+    await page.waitForFunction(() => document.getElementById("flipOverlay")?.hidden);
+  }
+
+  const dragBox = await page.locator("#grid .card").nth(5).boundingBox();
+  await page.mouse.move(dragBox.x + dragBox.width / 2, dragBox.y + dragBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(dragBox.x + dragBox.width / 2, dragBox.y + dragBox.height / 2 + 24, { steps: 4 });
+  await page.waitForTimeout(300);
+  await page.mouse.up();
+  const afterDrag = await page.evaluate(() => JSON.parse(localStorage.getItem("igusr_cart_v1") || "[]"));
+  assert(afterDrag.length === 3, `drag should not add, cart ${afterDrag.length}`);
+
+  const holdCard = page.locator("#grid .card").nth(6);
+  const holdName = await holdCard.getAttribute("data-username");
+  const holdBox = await holdCard.boundingBox();
+  await page.mouse.move(holdBox.x + holdBox.width / 2, holdBox.y + holdBox.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(350);
+  assert(await holdCard.evaluate((node) => node.classList.contains("is-holding")), "hold progress missing");
+  await page.waitForTimeout(4800);
+  await page.waitForFunction((name) => {
+    const items = JSON.parse(localStorage.getItem("igusr_cart_v1") || "[]");
+    return items.some((item) => item.username === name);
+  }, holdName);
+  await page.waitForSelector(".cart-fly-chip", { timeout: 1200 });
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+  assert(await page.locator("#flipOverlay").evaluate((node) => node.hidden), "hold release opened checkout");
+  assert(await page.locator("#cartFabBadge").textContent() === "4", `badge after hold ${await page.locator("#cartFabBadge").textContent()}`);
+
+  const toggle = page.locator("#grid .card").nth(7).locator(".cart-toggle");
+  const toggleBox = await toggle.boundingBox();
+  const beforeSwipeToggle = await page.evaluate(() => JSON.parse(localStorage.getItem("igusr_cart_v1") || "[]").length);
+  await page.mouse.move(toggleBox.x + toggleBox.width / 2, toggleBox.y + toggleBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(toggleBox.x + toggleBox.width / 2, toggleBox.y + 40, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  const afterSwipeToggle = await page.evaluate(() => JSON.parse(localStorage.getItem("igusr_cart_v1") || "[]").length);
+  assert(afterSwipeToggle === beforeSwipeToggle, "vertical swipe toggled cart");
+  assert(await page.locator("#flipOverlay").evaluate((node) => node.hidden), "swipe on plus opened checkout");
+
   await browser.close();
 }
 

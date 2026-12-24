@@ -48,6 +48,20 @@ const loadMoreBtn = document.getElementById("loadMore");
 const searchInput = document.getElementById("searchInput");
 const sortSelect = document.getElementById("sortSelect");
 const premiumFab = document.getElementById("premiumFab");
+const cartFab = document.getElementById("cartFab");
+const cartFabBadge = document.getElementById("cartFabBadge");
+const cartSheet = document.getElementById("cartSheet");
+const cartEmpty = document.getElementById("cartEmpty");
+const cartFilled = document.getElementById("cartFilled");
+const cartList = document.getElementById("cartList");
+const cartClear = document.getElementById("cartClear");
+const cartCountLabel = document.getElementById("cartCountLabel");
+const cartTotalLabel = document.getElementById("cartTotalLabel");
+const cartCheckoutCta = document.getElementById("cartCheckoutCta");
+const checkoutCartToggle = document.getElementById("checkoutCartToggle");
+const receiptItems = document.getElementById("receiptItems");
+const receiptSingleRow = document.getElementById("receiptSingleRow");
+const cartToast = document.getElementById("cartToast");
 const premiumView = document.getElementById("premiumView");
 const premiumGrid = document.getElementById("premiumGrid");
 const flipOverlay = document.getElementById("flipOverlay");
@@ -57,12 +71,20 @@ const flipCta = document.getElementById("flipCta");
 const copyToast = document.getElementById("copyToast");
 const receiptValue = document.getElementById("receiptValue");
 
+const CART_KEY = "igusr_cart_v1";
+const HOLD_ADD_MS = 5000;
+const HOLD_DRIFT = 9;
+
 const modal = {
   username: "",
   priceDisplay: "",
   method: null,
   closing: false,
+  mode: "single",
+  items: [],
 };
+
+let cart = [];
 
 const MOVE_LIMIT = 9;
 const HOLD_MS = 200;
@@ -81,6 +103,10 @@ const gesture = {
   holdTimer: 0,
   suppressUntil: 0,
   container: null,
+  fromToggle: false,
+  holdAddTimer: 0,
+  holdCompleted: false,
+  holdCard: null,
 };
 
 const backdropTap = {
@@ -133,12 +159,269 @@ function escapeHtml(value) {
 
 function cardHtml(item) {
   const pinned = item.pinned === true;
-  return `<article class="card${pinned ? " is-pinned" : ""}" data-username="${escapeHtml(item.username)}" data-price="${escapeHtml(item.price_display || "")}" tabindex="0" role="button">
+  const inCart = cartHas(item.username);
+  return `<article class="card${pinned ? " is-pinned" : ""}${inCart ? " is-in-cart" : ""}" data-username="${escapeHtml(item.username)}" data-price="${escapeHtml(item.price_display || "")}" data-price-raw="${escapeHtml(item.price || "")}" tabindex="0" role="button">
     ${pinned ? '<span class="pin-dot" aria-hidden="true"></span>' : ""}
+    <button class="cart-toggle" type="button" aria-label="${inCart ? "Savatdan o‘chirish" : "Savatga qo‘shish"}">${inCart ? "✓" : "+"}</button>
     <div class="logo-wrap"><img src="/instagram.svg" alt="" width="52" height="52" /></div>
     <h2 class="username">@${escapeHtml(item.username)}</h2>
     <p class="price">${escapeHtml(item.price_display || "")}</p>
+    <span class="card-hold-progress" aria-hidden="true"></span>
   </article>`;
+}
+
+function parsePriceNumber(value) {
+  const raw = String(value ?? "").replace(/[^0-9.]/g, "");
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : 0;
+}
+
+function formatMoney(value) {
+  const rounded = Math.round(Number(value) * 1000) / 1000;
+  if (!Number.isFinite(rounded)) return "$0";
+  if (Number.isInteger(rounded)) return `$${rounded}`;
+  return `$${String(rounded)}`;
+}
+
+function cartHas(username) {
+  return cart.some((item) => item.username === username);
+}
+
+function readCart() {
+  try {
+    const raw = localStorage.getItem(CART_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item) => item && typeof item.username === "string" && item.username)
+      .map((item) => ({
+        username: String(item.username),
+        price: item.price ?? "",
+        price_display: item.price_display || (item.price ? `$${item.price}` : ""),
+        platform: item.platform || "instagram",
+        missing: item.missing === true,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function writeCart() {
+  try {
+    localStorage.setItem(CART_KEY, JSON.stringify(cart.map((item) => ({
+      username: item.username,
+      price: item.price,
+      price_display: item.price_display,
+      platform: item.platform,
+    }))));
+  } catch {
+    // Cart stays in memory if storage is unavailable.
+  }
+}
+
+function payableCartItems() {
+  return cart.filter((item) => item.missing !== true);
+}
+
+function cartTotalValue() {
+  return payableCartItems().reduce((sum, item) => sum + parsePriceNumber(item.price_display || item.price), 0);
+}
+
+function cartTotalDisplay() {
+  return formatMoney(cartTotalValue());
+}
+
+function showCartToast(message) {
+  if (!cartToast) return;
+  cartToast.textContent = message;
+  cartToast.classList.remove("hidden");
+  clearTimeout(showCartToast.timer);
+  showCartToast.timer = window.setTimeout(() => cartToast.classList.add("hidden"), 1400);
+}
+
+function pulseCartFab() {
+  if (!cartFab) return;
+  cartFab.classList.remove("is-bounce");
+  cartFabBadge?.classList.remove("is-pop");
+  void cartFab.offsetWidth;
+  cartFab.classList.add("is-bounce");
+  cartFabBadge?.classList.add("is-pop");
+  window.setTimeout(() => {
+    cartFab.classList.remove("is-bounce");
+    cartFabBadge?.classList.remove("is-pop");
+  }, 440);
+}
+
+function flyChipToCart(sourceEl, username) {
+  pulseCartFab();
+  if (reduceMotion || !sourceEl || !cartFab) return;
+  const from = sourceEl.getBoundingClientRect();
+  const to = cartFab.getBoundingClientRect();
+  const startX = from.left + from.width / 2;
+  const startY = from.top + from.height / 2;
+  const endX = to.left + to.width / 2;
+  const endY = to.top + to.height / 2;
+  const chip = document.createElement("div");
+  chip.className = "cart-fly-chip";
+  chip.dataset.username = username;
+  chip.textContent = `@${username}`;
+  chip.style.left = `${startX}px`;
+  chip.style.top = `${startY}px`;
+  document.body.appendChild(chip);
+  const midX = (startX + endX) / 2 + 28;
+  const midY = Math.min(startY, endY) - 36;
+  const animation = chip.animate([
+    { transform: "translate(-50%, -50%) scale(1)", opacity: 1, offset: 0 },
+    {
+      transform: `translate(calc(-50% + ${midX - startX}px), calc(-50% + ${midY - startY}px)) scale(0.9)`,
+      opacity: 0.95,
+      offset: 0.48,
+    },
+    {
+      transform: `translate(calc(-50% + ${endX - startX}px), calc(-50% + ${endY - startY}px)) scale(0.32)`,
+      opacity: 0.12,
+      offset: 1,
+    },
+  ], { duration: 650, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" });
+  animation.onfinish = () => chip.remove();
+}
+
+function refreshCartUi() {
+  const count = cart.length;
+  if (cartFabBadge) {
+    cartFabBadge.textContent = count > 99 ? "99+" : String(count);
+    cartFabBadge.classList.toggle("hidden", count === 0);
+  }
+  document.querySelectorAll("#grid .card").forEach((card) => {
+    const active = cartHas(card.dataset.username);
+    card.classList.toggle("is-in-cart", active);
+    const toggle = card.querySelector(".cart-toggle");
+    if (toggle) {
+      toggle.textContent = active ? "✓" : "+";
+      toggle.setAttribute("aria-label", active ? "Savatdan o‘chirish" : "Savatga qo‘shish");
+    }
+  });
+  if (checkoutCartToggle && modal.mode === "single" && modal.username) {
+    const active = cartHas(modal.username);
+    checkoutCartToggle.textContent = active ? "Savatda — o‘chirish" : "Savatga qo‘shish";
+  }
+  if (!cartSheet || cartSheet.hidden) return;
+  renderCartSheet();
+}
+
+function renderCartSheet() {
+  const count = cart.length;
+  cartEmpty?.classList.toggle("hidden", count !== 0);
+  cartFilled?.classList.toggle("hidden", count === 0);
+  if (!cartList) return;
+  cartList.innerHTML = cart.map((item) => `
+    <div class="cart-row${item.missing ? " is-missing" : ""}" data-username="${escapeHtml(item.username)}">
+      <div>
+        <div class="cart-row-name">@${escapeHtml(item.username)}</div>
+        ${item.missing ? '<span class="cart-row-missing">Katalogda yo‘q</span>' : ""}
+      </div>
+      <div class="cart-row-price">${escapeHtml(item.price_display || "")}</div>
+      <button class="cart-row-remove" type="button" data-username="${escapeHtml(item.username)}" aria-label="O‘chirish">×</button>
+    </div>
+  `).join("");
+  const total = cartTotalDisplay();
+  if (cartCountLabel) cartCountLabel.textContent = `${count} ta`;
+  if (cartTotalLabel) cartTotalLabel.textContent = `Jami ${total}`;
+  if (cartCheckoutCta) {
+    cartCheckoutCta.textContent = `To‘lovga o‘tish (${total})`;
+    cartCheckoutCta.disabled = payableCartItems().length === 0;
+  }
+}
+
+function addToCart(item, sourceEl, { silentDuplicate = false } = {}) {
+  if (!item?.username) return false;
+  if (cartHas(item.username)) {
+    pulseCartFab();
+    if (!silentDuplicate) showCartToast("Allaqachon savatda");
+    return false;
+  }
+  cart.push({
+    username: item.username,
+    price: item.price ?? "",
+    price_display: item.price_display || (item.price ? `$${item.price}` : ""),
+    platform: item.platform || state.platform || "instagram",
+    missing: false,
+  });
+  writeCart();
+  refreshCartUi();
+  flyChipToCart(sourceEl, item.username);
+  return true;
+}
+
+function removeFromCart(username) {
+  cart = cart.filter((item) => item.username !== username);
+  writeCart();
+  refreshCartUi();
+}
+
+function toggleCartItem(item, sourceEl) {
+  if (!item?.username) return;
+  if (cartHas(item.username)) removeFromCart(item.username);
+  else addToCart(item, sourceEl);
+}
+
+function itemFromCard(card) {
+  if (!card) return null;
+  return {
+    username: card.dataset.username,
+    price: card.dataset.priceRaw || parsePriceNumber(card.dataset.price),
+    price_display: card.dataset.price || "",
+    platform: state.platform || "instagram",
+  };
+}
+
+async function lookupUsername(username) {
+  try {
+    const res = await fetch(`/api/usernames?q=${encodeURIComponent(username)}&limit=8`);
+    const data = await res.json().catch(() => ({}));
+    const items = Array.isArray(data?.items) ? data.items : [];
+    return items.find((row) => row.username === username) || null;
+  } catch {
+    return null;
+  }
+}
+
+async function syncCartFromCatalog(loadedItems = []) {
+  const byName = new Map(loadedItems.map((item) => [item.username, item]));
+  let changed = false;
+  for (const item of cart) {
+    let live = byName.get(item.username);
+    if (!live) live = await lookupUsername(item.username);
+    if (live) {
+      if (item.price !== live.price || item.price_display !== live.price_display || item.missing) {
+        item.price = live.price;
+        item.price_display = live.price_display;
+        item.missing = false;
+        changed = true;
+      }
+    } else if (!item.missing) {
+      item.missing = true;
+      changed = true;
+    }
+  }
+  if (changed) writeCart();
+  refreshCartUi();
+}
+
+function openCartSheet() {
+  if (!cartSheet) return;
+  renderCartSheet();
+  cartSheet.hidden = false;
+  document.body.classList.add("cart-open");
+  lockPageScroll();
+  syncCartFromCatalog();
+}
+
+function closeCartSheet() {
+  if (!cartSheet || cartSheet.hidden) return;
+  cartSheet.hidden = true;
+  document.body.classList.remove("cart-open");
+  unlockPageScroll();
 }
 
 function queryString(offset) {
@@ -236,6 +519,7 @@ async function load({ reset }) {
     state.total = data.total;
     grid.insertAdjacentHTML("beforeend", data.items.map(cardHtml).join(""));
     state.offset += data.items.length;
+    syncCartFromCatalog(data.items);
     countEl.textContent = formatCount(state.total);
     if (state.len === 3 && state.total === 0 && !state.q) {
       emptyEl.textContent = "3L usernamelar tez kunda qo‘shiladi. @CAbror ga yozing.";
@@ -309,7 +593,40 @@ function resetGesture(container) {
   gesture.canceled = false;
   gesture.zooming = false;
   gesture.container = null;
+  gesture.fromToggle = false;
   if (container) clearMagnify(container);
+}
+
+function clearHoldAdd(card = gesture.holdCard) {
+  clearTimeout(gesture.holdAddTimer);
+  gesture.holdAddTimer = 0;
+  if (card) card.classList.remove("is-holding");
+  if (!gesture.holdCompleted) gesture.holdCard = null;
+}
+
+function startHoldAdd(card) {
+  clearHoldAdd();
+  gesture.holdCompleted = false;
+  gesture.holdCard = card;
+  if (!card) return;
+  gesture.holdAddTimer = window.setTimeout(() => {
+    if (!gesture.holdCard || gesture.moved || gesture.scrolled || gesture.canceled) return;
+    gesture.holdCompleted = true;
+    card.classList.remove("is-holding");
+    const item = itemFromCard(card);
+    addToCart(item, card);
+    try {
+      navigator.vibrate?.(35);
+    } catch {
+      // Vibration is optional.
+    }
+    gesture.suppressUntil = Date.now() + 1200;
+  }, HOLD_ADD_MS);
+  window.setTimeout(() => {
+    if (gesture.holdCard === card && gesture.holdAddTimer && !gesture.moved && !gesture.scrolled) {
+      card.classList.add("is-holding");
+    }
+  }, 120);
 }
 
 function markScrollGesture() {
@@ -319,6 +636,7 @@ function markScrollGesture() {
   gesture.zooming = false;
   clearTimeout(gesture.holdTimer);
   gesture.holdTimer = 0;
+  clearHoldAdd();
   if (gesture.container) clearMagnify(gesture.container);
   suppressClicks();
 }
@@ -326,18 +644,29 @@ function markScrollGesture() {
 function bindMagnify(container) {
   container.addEventListener("pointerdown", (event) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
+    const toggle = event.target.closest(".cart-toggle");
     const card = event.target.closest(".card, .premium-card");
     clearTimeout(gesture.holdTimer);
+    clearHoldAdd();
+    gesture.holdCompleted = false;
     gesture.id = event.pointerId;
     gesture.startX = event.clientX;
     gesture.startY = event.clientY;
-    gesture.startCard = card;
+    gesture.startCard = toggle ? null : card;
+    gesture.fromToggle = Boolean(toggle);
     gesture.startScrollY = window.scrollY;
     gesture.moved = false;
     gesture.scrolled = false;
     gesture.canceled = false;
     gesture.zooming = false;
     gesture.container = container;
+    if (toggle) {
+      gesture.toggleStartX = event.clientX;
+      gesture.toggleStartY = event.clientY;
+      gesture.toggleEl = toggle;
+      return;
+    }
+    if (card?.classList.contains("card")) startHoldAdd(card);
     if (event.pointerType === "mouse" && card) magnifyAt(container, event.clientX, event.clientY);
     if (event.pointerType !== "mouse") {
       gesture.holdTimer = window.setTimeout(() => {
@@ -358,6 +687,7 @@ function bindMagnify(container) {
     const dy = event.clientY - gesture.startY;
     const distance = Math.hypot(dx, dy);
     if (distance >= MOVE_LIMIT) gesture.moved = true;
+    if (distance >= HOLD_DRIFT) clearHoldAdd();
 
     if (gesture.zooming) {
       magnifyAt(container, event.clientX, event.clientY);
@@ -384,14 +714,35 @@ function bindMagnify(container) {
   const finishPointer = (event, canceled) => {
     if (gesture.id != null && event.pointerId !== gesture.id) return;
     const tapCard = gesture.startCard;
+    const fromToggle = gesture.fromToggle;
+    const toggleEl = gesture.toggleEl;
+    const holdDone = gesture.holdCompleted;
     const blocked = canceled
       || gesture.canceled
       || gesture.moved
       || gesture.scrolled
       || gesture.zooming
+      || holdDone
       || Math.abs(window.scrollY - gesture.startScrollY) > 1;
     const wasTouch = event.pointerType !== "mouse";
+    const toggleDrift = fromToggle
+      ? Math.hypot(event.clientX - (gesture.toggleStartX || 0), event.clientY - (gesture.toggleStartY || 0))
+      : 0;
+    clearHoldAdd(gesture.holdCard);
+    gesture.holdCompleted = false;
     resetGesture(container);
+    if (holdDone) {
+      suppressClicks();
+      return;
+    }
+    if (fromToggle) {
+      if (!blocked && toggleEl && toggleDrift < HOLD_DRIFT) {
+        const card = toggleEl.closest(".card");
+        toggleCartItem(itemFromCard(card), card);
+      }
+      suppressClicks();
+      return;
+    }
     if (blocked) {
       suppressClicks();
       return;
@@ -417,9 +768,15 @@ function bindMagnify(container) {
   });
 
   container.addEventListener("click", (event) => {
+    const toggle = event.target.closest(".cart-toggle");
+    if (toggle) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const card = event.target.closest(".card, .premium-card");
     if (!card) return;
-    if (clicksSuppressed()) {
+    if (clicksSuppressed() || gesture.holdCompleted) {
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -430,10 +787,15 @@ function bindMagnify(container) {
 
   container.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
+    if (event.target.closest(".cart-toggle")) return;
     const card = event.target.closest(".card, .premium-card");
     if (!card) return;
     event.preventDefault();
     openFlip(card.dataset.username, card, card.dataset.price);
+  });
+
+  container.addEventListener("contextmenu", (event) => {
+    if (event.target.closest(".card, .premium-card")) event.preventDefault();
   });
 }
 
@@ -479,10 +841,16 @@ async function loadPayments() {
   }
 }
 
+function checkoutUsernames() {
+  if (modal.mode === "multi") return (modal.items || []).map((item) => `@${item.username}`);
+  return modal.username ? [`@${modal.username}`] : [];
+}
+
 function contactUrl(username, method) {
   const pay = method ? ` ${method.label} orqali` : "";
   const price = modal.priceDisplay ? ` (${modal.priceDisplay})` : "";
-  const text = `Salom! @${username}${price} uchun${pay} to‘lov qilmoqchiman. Screenshot yuboraman.`;
+  const names = modal.mode === "multi" ? checkoutUsernames().join(", ") : `@${username}`;
+  const text = `Salom! ${names}${price} uchun${pay} to‘lov qilmoqchiman. Screenshot yuboraman.`;
   return `https://t.me/cabror?text=${encodeURIComponent(text)}`;
 }
 
@@ -494,11 +862,21 @@ function setCta(username, method) {
 
 function syncCheckout(method) {
   const price = modal.priceDisplay || "";
-  document.getElementById("pillUser").textContent = `@${modal.username}`;
+  const multi = modal.mode === "multi";
+  const names = checkoutUsernames();
+  document.getElementById("pillUser").textContent = multi ? `${names.length} ta` : (names[0] || "@");
   document.getElementById("pillMethod").textContent = method?.label || "";
   document.getElementById("pillPrice").textContent = price;
-  document.getElementById("receiptUser").textContent = `@${modal.username}`;
-  document.getElementById("receiptPrice").textContent = price;
+  receiptSingleRow?.classList.toggle("hidden", multi);
+  receiptItems?.classList.toggle("hidden", !multi);
+  if (multi && receiptItems) {
+    receiptItems.innerHTML = (modal.items || []).map((item) => `
+      <div class="receipt-item"><span>@${escapeHtml(item.username)}</span><strong>${escapeHtml(item.price_display || "")}</strong></div>
+    `).join("");
+  } else {
+    document.getElementById("receiptUser").textContent = `@${modal.username}`;
+    document.getElementById("receiptPrice").textContent = price;
+  }
   document.getElementById("receiptPlatform").textContent = PLATFORM_LABELS[state.platform] || "Instagram";
   document.getElementById("receiptMethod").textContent = method?.label || "";
   receiptValue.textContent = method ? shortValue(method.value) : "";
@@ -508,6 +886,12 @@ function syncCheckout(method) {
   payDots?.querySelectorAll("button").forEach((dot, dotIndex) => {
     dot.classList.toggle("is-active", dotIndex === index);
   });
+  if (checkoutCartToggle) {
+    checkoutCartToggle.classList.toggle("hidden", multi || !modal.username);
+    if (!multi && modal.username) {
+      checkoutCartToggle.textContent = cartHas(modal.username) ? "Savatda — o‘chirish" : "Savatga qo‘shish";
+    }
+  }
   setCta(modal.username, method);
 }
 
@@ -571,8 +955,27 @@ function unlockPageScroll() {
 function openFlip(username, sourceEl, priceDisplay = "") {
   if (!username || modal.closing) return;
   loadPayments();
+  modal.mode = "single";
+  modal.items = [];
   modal.username = username;
   modal.priceDisplay = priceDisplay || "";
+  resetPaymentUi();
+  clearMagnify(grid);
+  clearMagnify(premiumGrid);
+  flipOverlay.hidden = false;
+  lockPageScroll();
+  modal.closing = false;
+}
+
+function openCartCheckout() {
+  const items = payableCartItems();
+  if (!items.length || modal.closing) return;
+  closeCartSheet();
+  loadPayments();
+  modal.mode = "multi";
+  modal.items = items.map((item) => ({ ...item }));
+  modal.username = items[0].username;
+  modal.priceDisplay = cartTotalDisplay();
   resetPaymentUi();
   clearMagnify(grid);
   clearMagnify(premiumGrid);
@@ -690,6 +1093,34 @@ payDots?.addEventListener("click", (event) => {
 receiptValue?.addEventListener("click", () => copyPayment(receiptValue.dataset.full || modal.method?.value));
 document.getElementById("flipClose").addEventListener("click", closeFlip);
 premiumFab.addEventListener("click", openPremium);
+cartFab?.addEventListener("click", openCartSheet);
+document.getElementById("cartSheetClose")?.addEventListener("click", closeCartSheet);
+cartSheet?.addEventListener("click", (event) => {
+  if (event.target === cartSheet) closeCartSheet();
+});
+cartClear?.addEventListener("click", () => {
+  cart = [];
+  writeCart();
+  refreshCartUi();
+  renderCartSheet();
+});
+cartList?.addEventListener("click", (event) => {
+  const btn = event.target.closest(".cart-row-remove");
+  if (!btn) return;
+  removeFromCart(btn.dataset.username);
+  renderCartSheet();
+});
+cartCheckoutCta?.addEventListener("click", openCartCheckout);
+checkoutCartToggle?.addEventListener("click", () => {
+  if (modal.mode !== "single" || !modal.username) return;
+  const card = grid.querySelector(`.card[data-username="${CSS.escape(modal.username)}"]`);
+  toggleCartItem({
+    username: modal.username,
+    price: card?.dataset.priceRaw || parsePriceNumber(modal.priceDisplay),
+    price_display: modal.priceDisplay,
+    platform: state.platform || "instagram",
+  }, card || checkoutCartToggle);
+});
 document.getElementById("premiumClose").addEventListener("click", closePremium);
 document.getElementById("premiumCloseAlt").addEventListener("click", closePremium);
 
@@ -703,6 +1134,7 @@ flipCta.addEventListener("click", (event) => {
 window.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if (!flipOverlay.hidden) closeFlip();
+  else if (cartSheet && !cartSheet.hidden) closeCartSheet();
   else if (!premiumView.hidden) closePremium();
   else if (document.body.classList.contains("drawer-open")) closeDrawer();
 });
@@ -767,6 +1199,8 @@ document.getElementById("soonBack").addEventListener("click", () => {
   load({ reset: true });
 });
 
+cart = readCart();
+refreshCartUi();
 renderPremiumCards();
 bindMagnify(grid);
 bindMagnify(premiumGrid);
@@ -776,3 +1210,4 @@ syncDrawerActive();
 syncPatternButtons();
 loadPayments();
 load({ reset: true });
+syncCartFromCatalog();

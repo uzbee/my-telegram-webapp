@@ -87,7 +87,7 @@
         <span></span><span></span><span></span>
       </button>
       <div class="brand">
-        <img src="/instagram.svg" alt="" width="36" height="36" />
+        <img class="brand-logo" src="/assets/icons/header-logo-gold.png" alt="" width="36" height="36" />
         <div>
           <h1>Raqamli Mahsulot</h1>
           <p>Loyihamizga hissa qo‘shayotganingizdan hursandmiz</p>
@@ -146,9 +146,13 @@
     <button class="drawer-shield" id="drawerShield" type="button" hidden aria-label="Menyuni yopish"></button>
   </div>
 
+  <button class="cart-fab" id="cartFab" type="button" aria-label="My Order">
+    <img src="/assets/icons/order-box-transparent.png" alt="" width="32" height="32" />
+    <span class="cart-fab-badge hidden" id="cartFabBadge">0</span>
+  </button>
   <button class="premium-fab crown-fab" id="premiumFab" type="button" aria-label="Premium">
     <span class="premium-fab-halo" aria-hidden="true"></span>
-    <img src="/premium-crown.svg" alt="" width="28" height="28" />
+    <img src="/assets/icons/premium-logo-gold.png" alt="" width="34" height="34" />
   </button>
 
   <section class="premium-view" id="premiumView" hidden aria-hidden="true">
@@ -161,7 +165,7 @@
       <header class="premium-head">
         <button class="premium-close" id="premiumClose" type="button" aria-label="Orqaga">←</button>
         <div class="premium-title">
-          <img src="/premium-crown.svg" alt="" width="28" height="28" />
+          <img src="/assets/icons/premium-logo-gold.png" alt="" width="28" height="28" />
           <h2>Premium</h2>
         </div>
         <button class="premium-close" id="premiumCloseAlt" type="button" aria-label="Yopish">×</button>
@@ -207,8 +211,10 @@
       <h2>To‘lov</h2>
       <span class="checkout-bar-spacer" aria-hidden="true"></span>
     </header>
+    <button class="checkout-cart-toggle hidden" id="checkoutCartToggle" type="button">Savatga qo‘shish</button>
     <section class="receipt" id="receiptCard">
-      <div class="receipt-row"><span id="receiptUser">@</span><strong id="receiptPrice"></strong></div>
+      <div class="receipt-row" id="receiptSingleRow"><span id="receiptUser">@</span><strong id="receiptPrice"></strong></div>
+      <div class="receipt-items hidden" id="receiptItems"></div>
       <div class="receipt-row"><span>Platforma</span><span id="receiptPlatform">Instagram</span></div>
       <div class="receipt-row"><span>To‘lov usuli</span><span id="receiptMethod">Uzcard</span></div>
       <div class="receipt-row">
@@ -222,7 +228,29 @@
     <a class="checkout-cta" id="flipCta" href="https://t.me/cabror" target="_blank" rel="noopener">To‘ladim — @CAbror</a>
     </div>
   </div>
+  <div class="cart-sheet" id="cartSheet" hidden>
+    <div class="cart-sheet-panel" role="dialog" aria-modal="true" aria-labelledby="cartSheetTitle">
+      <header class="cart-sheet-head">
+        <h2 id="cartSheetTitle">My Order</h2>
+        <button class="cart-sheet-close" id="cartSheetClose" type="button" aria-label="Yopish">×</button>
+      </header>
+      <div class="cart-empty" id="cartEmpty">
+        <img src="/assets/icons/order-box-transparent.png" alt="" width="42" height="42" />
+        <p>Savatchangiz bo‘sh. Kartalardagi + tugmasi orqali username qo‘shishingiz mumkin.</p>
+      </div>
+      <div class="cart-filled hidden" id="cartFilled">
+        <div class="cart-list" id="cartList"></div>
+        <button class="cart-clear" id="cartClear" type="button">Hammasini tozalash</button>
+        <div class="cart-summary">
+          <span id="cartCountLabel">0 ta</span>
+          <strong id="cartTotalLabel">Jami</strong>
+        </div>
+        <button class="cart-checkout-cta" id="cartCheckoutCta" type="button">To‘lovga o‘tish</button>
+      </div>
+    </div>
+  </div>
   <div class="copy-toast hidden" id="copyToast" role="status">Nusxa olindi ✓</div>
+  <div class="cart-toast hidden" id="cartToast" role="status"></div>
 
   <script src="/payments.js"></script>
   <script src="/store.js"></script>
