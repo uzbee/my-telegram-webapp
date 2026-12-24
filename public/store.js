@@ -49,17 +49,11 @@ const premiumFab = document.getElementById("premiumFab");
 const premiumView = document.getElementById("premiumView");
 const premiumGrid = document.getElementById("premiumGrid");
 const flipOverlay = document.getElementById("flipOverlay");
-const flipCard = document.getElementById("flipCard");
-const flipFrontName = document.getElementById("flipFrontName");
-const flipBackName = document.getElementById("flipBackName");
-const flipFrontPrice = document.getElementById("flipFrontPrice");
-const flipBackPrice = document.getElementById("flipBackPrice");
-const payGrid = document.getElementById("payGrid");
-const payDetails = document.getElementById("payDetails");
-const payValue = document.getElementById("payValue");
-const payNote = document.getElementById("payNote");
-const copyBtn = document.getElementById("copyBtn");
+const payCarousel = document.getElementById("payCarousel");
+const payDots = document.getElementById("payDots");
 const flipCta = document.getElementById("flipCta");
+const copyToast = document.getElementById("copyToast");
+const receiptValue = document.getElementById("receiptValue");
 
 const modal = {
   username: "",
@@ -425,14 +419,27 @@ function paymentById(id) {
   return PAYMENTS.find((item) => item.id === id) || null;
 }
 
+function shortValue(value) {
+  const text = String(value || "");
+  if (text.length <= 22) return text;
+  return `${text.slice(0, 10)}…${text.slice(-6)}`;
+}
+
 function renderPayButtons() {
-  if (!PAYMENTS.length) return;
-  payGrid.innerHTML = PAYMENTS.map((method) => `
-    <button class="pay-btn" type="button" data-pay="${escapeHtml(method.id)}">
+  if (!PAYMENTS.length || !payCarousel) return;
+  payCarousel.innerHTML = PAYMENTS.map((method) => `
+    <article class="pay-slide" data-pay="${escapeHtml(method.id)}">
       <img src="${escapeHtml(method.logo)}" alt="" />
-      <span>${escapeHtml(method.label)}</span>
-    </button>
+      <strong>${escapeHtml(method.label)}</strong>
+      <button class="pay-slide-value" type="button">${escapeHtml(method.value)}</button>
+      <span class="pay-slide-note">${escapeHtml(method.note || "")}</span>
+    </article>
   `).join("");
+  if (payDots) {
+    payDots.innerHTML = PAYMENTS.map((method, index) => `
+      <button type="button" data-index="${index}" aria-label="${escapeHtml(method.label)}"></button>
+    `).join("");
+  }
 }
 
 async function loadPayments() {
@@ -458,37 +465,66 @@ function contactUrl(username, method) {
 }
 
 function setCta(username, method) {
+  const price = modal.priceDisplay ? ` (${modal.priceDisplay})` : "";
   flipCta.href = contactUrl(username, method);
+  flipCta.textContent = `To‘ladim — @CAbror${price}`;
+}
+
+function syncCheckout(method) {
+  const price = modal.priceDisplay || "";
+  document.getElementById("pillUser").textContent = `@${modal.username}`;
+  document.getElementById("pillMethod").textContent = method?.label || "";
+  document.getElementById("pillPrice").textContent = price;
+  document.getElementById("receiptUser").textContent = `@${modal.username}`;
+  document.getElementById("receiptPrice").textContent = price;
+  document.getElementById("receiptPlatform").textContent = PLATFORM_LABELS[state.platform] || "Instagram";
+  document.getElementById("receiptMethod").textContent = method?.label || "";
+  receiptValue.textContent = method ? shortValue(method.value) : "";
+  receiptValue.dataset.full = method?.value || "";
+  document.getElementById("receiptTotal").textContent = price;
+  const index = Math.max(0, PAYMENTS.findIndex((item) => item.id === method?.id));
+  payDots?.querySelectorAll("button").forEach((dot, dotIndex) => {
+    dot.classList.toggle("is-active", dotIndex === index);
+  });
+  setCta(modal.username, method);
 }
 
 function resetPaymentUi() {
   modal.method = null;
-  payDetails.classList.add("hidden");
-  payGrid.querySelectorAll(".pay-btn").forEach((btn) => btn.classList.remove("active"));
-  copyBtn.textContent = "Nusxa olish";
-  setCta(modal.username, null);
+  if (PAYMENTS[0]) selectPayment(PAYMENTS[0].id, false);
+  else syncCheckout(null);
 }
 
-function selectPayment(id) {
-  const method = paymentById(id);
+function selectPayment(id, scroll = true) {
+  const method = paymentById(id) || PAYMENTS[0];
   if (!method) return;
   modal.method = method;
-  payGrid.querySelectorAll(".pay-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.pay === id);
-  });
-  payValue.textContent = method.value;
-  payNote.textContent = method.note;
-  payDetails.classList.remove("hidden");
-  copyBtn.textContent = "Nusxa olish";
-  setCta(modal.username, method);
+  syncCheckout(method);
+  if (!scroll || !payCarousel) return;
+  const slide = payCarousel.querySelector(`[data-pay="${method.id}"]`);
+  if (slide) {
+    payCarousel.scrollTo({
+      left: Math.max(0, slide.offsetLeft - 18),
+      behavior: reduceMotion ? "auto" : "smooth",
+    });
+  }
 }
 
-function setFlipPrice(priceDisplay) {
-  const hasPrice = Boolean(priceDisplay);
-  flipFrontPrice.textContent = priceDisplay || "";
-  flipBackPrice.textContent = priceDisplay || "";
-  flipFrontPrice.classList.toggle("hidden", !hasPrice);
-  flipBackPrice.classList.toggle("hidden", !hasPrice);
+function activeSlideId() {
+  if (!payCarousel) return PAYMENTS[0]?.id;
+  const slides = [...payCarousel.querySelectorAll(".pay-slide")];
+  const mid = payCarousel.scrollLeft + payCarousel.clientWidth / 2;
+  let best = slides[0];
+  let bestDist = Infinity;
+  slides.forEach((slide) => {
+    const center = slide.offsetLeft + slide.offsetWidth / 2;
+    const dist = Math.abs(center - mid);
+    if (dist < bestDist) {
+      best = slide;
+      bestDist = dist;
+    }
+  });
+  return best?.dataset.pay;
 }
 
 function lockPageScroll() {
@@ -515,53 +551,20 @@ function openFlip(username, sourceEl, priceDisplay = "") {
   loadPayments();
   modal.username = username;
   modal.priceDisplay = priceDisplay || "";
-  flipFrontName.textContent = `@${username}`;
-  flipBackName.textContent = `@${username}`;
-  setFlipPrice(modal.priceDisplay);
   resetPaymentUi();
   clearMagnify(grid);
   clearMagnify(premiumGrid);
   flipOverlay.hidden = false;
   lockPageScroll();
-  flipCard.classList.remove("is-open", "is-flipped", "is-closing", "is-settled");
-
-  if (reduceMotion) {
-    flipCard.classList.add("is-open", "is-flipped");
-    return;
-  }
-
-  const rect = sourceEl?.getBoundingClientRect?.();
-  if (rect) {
-    flipCard.style.setProperty("--from-x", `${rect.left + rect.width / 2 - window.innerWidth / 2}px`);
-    flipCard.style.setProperty("--from-y", `${rect.top + rect.height / 2 - window.innerHeight / 2}px`);
-    flipCard.style.setProperty("--from-scale", `${Math.max(0.28, rect.width / Math.min(360, window.innerWidth - 24))}`);
-  }
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      flipCard.classList.add("is-open", "is-flipped");
-      window.setTimeout(() => flipCard.classList.add("is-settled"), 500);
-    });
-  });
+  modal.closing = false;
 }
 
 function closeFlip() {
   if (flipOverlay.hidden || modal.closing) return;
   modal.closing = true;
-  if (reduceMotion) {
-    flipOverlay.hidden = true;
-    unlockPageScroll();
-    flipCard.classList.remove("is-open", "is-flipped", "is-settled");
-    modal.closing = false;
-    return;
-  }
-  flipCard.classList.add("is-closing");
-  flipCard.classList.remove("is-flipped", "is-settled");
-  window.setTimeout(() => {
-    flipCard.classList.remove("is-open", "is-closing");
-    flipOverlay.hidden = true;
-    unlockPageScroll();
-    modal.closing = false;
-  }, 420);
+  flipOverlay.hidden = true;
+  unlockPageScroll();
+  modal.closing = false;
 }
 
 function openPremium() {
@@ -602,13 +605,22 @@ function renderPremiumCards() {
   `).join("");
 }
 
-async function copyPayment() {
-  if (!modal.method) return;
+let toastTimer = 0;
+function showCopyToast() {
+  if (!copyToast) return;
+  copyToast.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => copyToast.classList.add("hidden"), 1400);
+}
+
+async function copyPayment(value) {
+  const text = value || modal.method?.value;
+  if (!text) return;
   try {
-    await navigator.clipboard.writeText(modal.method.value.replaceAll(" ", modal.method.kind === "card" ? " " : ""));
-    copyBtn.textContent = "Nusxa olindi ✓";
+    await navigator.clipboard.writeText(text);
+    showCopyToast();
   } catch {
-    copyBtn.textContent = "Nusxa olish";
+    showCopyToast();
   }
 }
 
@@ -631,31 +643,23 @@ window.addEventListener("scroll", () => {
   }
 }, { passive: true });
 
-payGrid.addEventListener("click", (event) => {
-  const button = event.target.closest(".pay-btn");
+payCarousel?.addEventListener("scroll", () => {
+  const id = activeSlideId();
+  if (id && id !== modal.method?.id) selectPayment(id, false);
+}, { passive: true });
+payCarousel?.addEventListener("click", (event) => {
+  const button = event.target.closest(".pay-slide-value");
   if (!button) return;
-  selectPayment(button.dataset.pay);
+  copyPayment(button.textContent);
 });
-copyBtn.addEventListener("click", copyPayment);
+payDots?.addEventListener("click", (event) => {
+  const dot = event.target.closest("button");
+  if (!dot) return;
+  const method = PAYMENTS[Number(dot.dataset.index)];
+  if (method) selectPayment(method.id, true);
+});
+receiptValue?.addEventListener("click", () => copyPayment(receiptValue.dataset.full || modal.method?.value));
 document.getElementById("flipClose").addEventListener("click", closeFlip);
-const flipBackdrop = document.getElementById("flipBackdrop");
-flipBackdrop.addEventListener("pointerdown", (event) => {
-  backdropTap.active = true;
-  backdropTap.startX = event.clientX;
-  backdropTap.startY = event.clientY;
-});
-flipBackdrop.addEventListener("pointerup", (event) => {
-  if (!backdropTap.active) return;
-  const distance = Math.hypot(event.clientX - backdropTap.startX, event.clientY - backdropTap.startY);
-  backdropTap.active = false;
-  if (distance < MOVE_LIMIT) closeFlip();
-});
-flipBackdrop.addEventListener("pointercancel", () => {
-  backdropTap.active = false;
-});
-flipBackdrop.addEventListener("click", (event) => {
-  event.preventDefault();
-});
 premiumFab.addEventListener("click", openPremium);
 document.getElementById("premiumClose").addEventListener("click", closePremium);
 document.getElementById("premiumCloseAlt").addEventListener("click", closePremium);

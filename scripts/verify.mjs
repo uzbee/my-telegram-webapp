@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { chromium } from "playwright";
 
 const base = process.env.BASE_URL || "http://127.0.0.1:3000";
 const password = process.env.ADMIN_PASSWORD || "";
@@ -624,5 +625,71 @@ const deleted = await fetch(`${base}/api/admin/usernames/${createdBody.id}`, {
   headers: adminHeaders,
 });
 assert(deleted.ok, "cleanup created username failed");
+
+{
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+  await page.click("#introSkip");
+  await page.waitForFunction(() => document.getElementById("intro")?.hidden);
+  await page.waitForSelector("#grid .card");
+
+  async function openCheckout(label) {
+    await page.locator("#grid .card").first().click();
+    await page.waitForSelector("#flipOverlay:not([hidden])");
+    const box = await page.locator("#flipOverlay").boundingBox();
+    assert(box, `${label} checkout missing`);
+    assert(box.y >= -2 && box.y <= 12, `${label} checkout top ${box.y}`);
+    assert(box.y + box.height <= 846, `${label} checkout bottom ${box.y + box.height}`);
+    assert(box.height >= 600, `${label} checkout height ${box.height}`);
+  }
+
+  await openCheckout("top");
+  assert(await page.locator("#receiptMethod").textContent() === "Uzcard", "checkout should start on Uzcard");
+  await page.locator("#flipClose").click();
+  await page.waitForFunction(() => document.getElementById("flipOverlay").hidden);
+
+  for (let i = 0; i < 8; i += 1) {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(250);
+    const y = await page.evaluate(() => window.scrollY);
+    if (y >= 1200) break;
+  }
+  await page.evaluate(() => window.scrollTo(0, Math.max(1200, window.scrollY)));
+  const scrolled = await page.evaluate(() => window.scrollY);
+  assert(scrolled >= 1200, `expected scrolled checkout, got ${scrolled}`);
+  await page.evaluate(() => {
+    const cards = [...document.querySelectorAll("#grid .card")];
+    const visible = cards.find((card) => {
+      const rect = card.getBoundingClientRect();
+      return rect.top > 80 && rect.bottom < window.innerHeight - 20;
+    });
+    visible?.click();
+  });
+  await page.waitForSelector("#flipOverlay:not([hidden])");
+  const scrolledBox = await page.locator("#flipOverlay").boundingBox();
+  assert(scrolledBox, "scrolled checkout missing");
+  assert(scrolledBox.y >= -2 && scrolledBox.y <= 12, `scrolled checkout top ${scrolledBox.y}`);
+  assert(scrolledBox.y + scrolledBox.height <= 846, `scrolled checkout bottom ${scrolledBox.y + scrolledBox.height}`);
+  assert(scrolledBox.height >= 600, `scrolled checkout height ${scrolledBox.height}`);
+
+  await page.locator('#payDots button[data-index="1"]').click();
+  await page.waitForFunction(() => document.getElementById("receiptMethod").textContent === "Humo");
+  assert(await page.locator("#receiptValue").textContent(), "humo rekvizit missing");
+  assert(await page.locator('#payDots button[data-index="1"]').evaluate((node) => node.classList.contains("is-active")), "humo dot inactive");
+
+  await page.locator('#payDots button[data-index="4"]').click();
+  await page.waitForFunction(() => ["BTC", "USDT"].includes(document.getElementById("receiptMethod").textContent));
+  const lateMethod = await page.locator("#receiptMethod").textContent();
+  assert(lateMethod === "BTC" || lateMethod === "USDT", `late method ${lateMethod}`);
+  assert(await page.locator('#payDots button.is-active').getAttribute("data-index") === "4", "late dot inactive");
+
+  await page.locator("#flipClose").click();
+  await page.waitForFunction(() => document.getElementById("flipOverlay").hidden);
+  await page.click("#menuBtn");
+  await page.waitForFunction(() => document.body.classList.contains("drawer-open"));
+  assert(await page.locator(".platform-btn").count() === 6, "drawer should show 6 platforms");
+  await browser.close();
+}
 
 console.log("verify: all checks passed");
