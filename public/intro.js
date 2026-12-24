@@ -2,6 +2,7 @@
   const intro = document.getElementById("intro");
   if (!intro) return;
 
+  const lockup = intro.querySelector(".intro-lockup");
   const logo = intro.querySelector(".intro-logo");
   const canvas = document.getElementById("introCanvas");
   const skipBtn = document.getElementById("introSkip");
@@ -26,17 +27,24 @@
     return min + Math.random() * (max - min);
   }
 
+  function lockupCenter() {
+    const rect = lockup?.getBoundingClientRect();
+    if (rect && rect.width > 0) {
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    }
+    return { x: window.innerWidth / 2, y: window.innerHeight * 0.48 };
+  }
+
   function spawnBurst() {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const origin = lockupCenter();
     sparks.length = 0;
     arcs.length = 0;
     for (let i = 0; i < 120; i += 1) {
       const angle = rand(0, Math.PI * 2);
       const speed = rand(220, 740);
       sparks.push({
-        x: w / 2,
-        y: h * 0.48,
+        x: origin.x,
+        y: origin.y,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
         size: rand(1.6, 4.2),
@@ -61,8 +69,9 @@
   function drawBurst(dt) {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const cx = w / 2;
-    const cy = h * 0.48;
+    const origin = lockupCenter();
+    const cx = origin.x;
+    const cy = origin.y;
     ctx.clearRect(0, 0, w, h);
 
     for (const spark of sparks) {
@@ -111,27 +120,27 @@
     }
   }
 
-  function setLogo(elapsed) {
-    if (!logo) return;
+  function setLockup(elapsed) {
+    if (!lockup) return;
     const t = Math.min(1, elapsed / 2.2);
-    const swell = 0.32 + (1.95 - 0.32) * (t * t * (3 - 2 * t));
-    const pulse = 1 + Math.sin(elapsed * 8.4) * (0.022 + t * 0.028);
+    const swell = 0.42 + (1.08 - 0.42) * (t * t * (3 - 2 * t));
+    const pulse = 1 + Math.sin(elapsed * 8.4) * (0.018 + t * 0.022);
     const tense = elapsed >= 1.7;
-    const jitter = tense ? Math.sin(elapsed * 52) * 1.8 : Math.sin(elapsed * 16) * 0.35;
-    const rotate = elapsed * 16;
+    const jitter = tense ? Math.sin(elapsed * 52) * 1.4 : Math.sin(elapsed * 16) * 0.28;
     const glow = tense ? 16 + (elapsed - 1.7) * 36 : 10 + t * 12;
-    logo.style.transform = `translate(-50%, -50%) scale(${swell * pulse}) rotate(${rotate}deg) translate(${jitter}px, ${-jitter * 0.35}px)`;
-    logo.style.filter = `drop-shadow(0 0 ${glow}px rgba(220, 20, 20, ${0.28 + t * 0.55}))`;
-    logo.style.opacity = "1";
+    lockup.style.transform = `translate(-50%, -50%) scale(${swell * pulse}) translate(${jitter}px, ${-jitter * 0.35}px)`;
+    lockup.style.filter = `drop-shadow(0 0 ${glow}px rgba(220, 20, 20, ${0.22 + t * 0.4}))`;
+    lockup.style.opacity = "1";
+    if (logo) logo.style.filter = `drop-shadow(0 0 ${glow}px rgba(220, 20, 20, ${0.28 + t * 0.55}))`;
   }
 
-  function burstLogo(elapsed) {
-    if (!logo) return;
+  function burstLockup(elapsed) {
+    if (!lockup) return;
     const t = Math.min(1, (elapsed - 2.2) / 0.62);
-    const scale = 1.95 + t * 0.95;
-    logo.style.transform = `translate(-50%, -50%) scale(${scale}) rotate(${elapsed * 16}deg)`;
-    logo.style.filter = `drop-shadow(0 0 ${32 + t * 24}px rgba(255, 70, 70, ${0.85 - t * 0.45}))`;
-    logo.style.opacity = String(Math.max(0, 1 - t * 0.92));
+    const scale = 1.08 + t * 0.42;
+    lockup.style.transform = `translate(-50%, -50%) scale(${scale})`;
+    lockup.style.filter = `drop-shadow(0 0 ${32 + t * 24}px rgba(255, 70, 70, ${0.85 - t * 0.45}))`;
+    lockup.style.opacity = String(Math.max(0, 1 - t * 0.92));
   }
 
   function finish() {
@@ -162,9 +171,9 @@
     lastTick = now;
 
     if (reduceMotion) {
-      if (logo) {
-        logo.style.transform = "translate(-50%, -50%) scale(1)";
-        logo.style.opacity = elapsed < 0.9 ? "1" : String(Math.max(0, 1 - (elapsed - 0.9) / 0.4));
+      if (lockup) {
+        lockup.style.transform = "translate(-50%, -50%) scale(1)";
+        lockup.style.opacity = elapsed < 0.9 ? "1" : String(Math.max(0, 1 - (elapsed - 0.9) / 0.4));
       }
       if (elapsed >= 1.15) fadeOut();
       else raf = requestAnimationFrame(tick);
@@ -173,7 +182,7 @@
 
     if (elapsed < 2.2) {
       intro.classList.add("is-swelling");
-      setLogo(elapsed);
+      setLockup(elapsed);
     } else if (!exploded) {
       exploded = true;
       intro.classList.add("is-burst");
@@ -181,7 +190,7 @@
     }
 
     if (elapsed >= 2.2 && elapsed < 2.9) {
-      burstLogo(elapsed);
+      burstLockup(elapsed);
       drawBurst(dt);
     }
     if (elapsed >= 2.9) {
