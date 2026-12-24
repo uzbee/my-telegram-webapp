@@ -5,17 +5,24 @@ const SORTS = {
   price_asc: `${priceExpr()} asc, username_key asc`,
   price_desc: `${priceExpr()} desc, username_key asc`,
   az: "username_key asc",
+  za: "username_key desc",
 };
+
+const PUBLIC_SORTS = new Set(["az", "za"]);
 
 export function parseListParams(query, includeSold) {
   const limitRaw = Number(query.limit ?? 48);
   const offsetRaw = Number(query.offset ?? 0);
+  const requestedSort = String(query.sort ?? "az");
+  const publicRequest = !includeSold;
   return {
     q: String(query.q ?? "").trim().slice(0, 32),
-    min: String(query.min ?? ""),
-    max: String(query.max ?? ""),
+    min: publicRequest ? "" : String(query.min ?? ""),
+    max: publicRequest ? "" : String(query.max ?? ""),
     delivery: String(query.delivery ?? ""),
-    sort: String(query.sort ?? "az"),
+    sort: publicRequest
+      ? (PUBLIC_SORTS.has(requestedSort) ? requestedSort : "az")
+      : requestedSort,
     status: String(query.status ?? ""),
     offset: Number.isFinite(offsetRaw) ? Math.max(0, Math.floor(offsetRaw)) : 0,
     limit: Number.isFinite(limitRaw) ? Math.min(60, Math.max(1, Math.floor(limitRaw))) : 48,
@@ -86,10 +93,6 @@ export function publicItem(row) {
   return {
     id: row.id,
     username: row.username,
-    price: row.price,
-    price_display: row.price_display,
-    old_price: row.old_price,
-    old_price_display: row.old_price_display,
     delivery: row.delivery,
   };
 }

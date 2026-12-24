@@ -1,8 +1,8 @@
 # Username Bozori — Telegram Web App
 
-Bu loyiha 4 belgili Instagram username’larni ko‘rish va sotuvchi bilan bog‘lanish uchun mobilga mos Telegram Web App. Do‘kon sahifasi ochiq: qidiruv, filtr va `@cabror` chat havolasi kirishsiz ishlaydi. Narxlarni o‘zgartirish faqat admin panel orqali, `ADMIN_PASSWORD` bilan himoyalangan.
+Bu loyiha 4 belgili Instagram username’larni ko‘rish va sotuvchi bilan bog‘lanish uchun mobilga mos Telegram Web App. Do‘kon sahifasi ochiq: qidiruv, yetkazib berish filtri va `@cabror` chat havolasi kirishsiz ishlaydi. Ochiq do‘konda narxlar ko‘rsatilmaydi. Narxlarni ko‘rish va o‘zgartirish faqat admin panel orqali, `ADMIN_PASSWORD` bilan himoyalangan.
 
-Ma’lumotlar serverda saqlanadi. Admin narxni o‘zgartirsa, barcha tashrif buyuruvchilar yangi narxni darhol ko‘radi.
+Ma’lumotlar serverda saqlanadi. Admin narxni o‘zgartirsa, yangi qiymat bazada saqlanadi va admin panelda darhol ko‘rinadi. Do‘kon kartochkalari 4 ustunda, qora va oltin mavzuda chiqadi.
 
 ## Mahalliy ishga tushirish
 
@@ -92,7 +92,7 @@ Postgres ishlatilsa, `DATABASE_URL` SQLite’dan ustun turadi.
 
 Faqat `https://` manzil ishlaydi. `http://127.0.0.1:3000` Telegram Web App uchun yaramaydi.
 
-Sotib olish tugmasi `https://t.me/cabror` chatini username va joriy narx bilan ochadi.
+Sotib olish tugmasi `https://t.me/cabror` chatini username bilan ochadi. Ochiq xabarda narx yozilmaydi.
 
 ## Admin panel
 
@@ -103,4 +103,4 @@ Sotib olish tugmasi `https://t.me/cabror` chatini username va joriy narx bilan o
 - tanlangan narx oralig‘ida `+$`, `-$` yoki `%` bilan ommaviy yangilash
 - yangi username qo‘shish yoki e’lonni o‘chirish
 
-Sotilgan username’lar ochiq do‘konda ko‘rinmaydi.
+Sotilgan username’lar ochiq do‘konda ko‘rinmaydi. Ochiq `/api/usernames` javobida `price`, `price_display`, `old_price` va `old_price_display` maydonlari yo‘q.
