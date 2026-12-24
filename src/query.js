@@ -1,0 +1,95 @@
+import { oldPriceTextExpr, priceExpr, priceTextExpr, sql } from "./db.js";
+import { decimalFromUnknown } from "./money.js";
+
+const SORTS = {
+  price_asc: `${priceExpr()} asc, username_key asc`,
+  price_desc: `${priceExpr()} desc, username_key asc`,
+  az: "username_key asc",
+};
+
+export function parseListParams(query, includeSold) {
+  const limitRaw = Number(query.limit ?? 48);
+  const offsetRaw = Number(query.offset ?? 0);
+  return {
+    q: String(query.q ?? "").trim().slice(0, 32),
+    min: String(query.min ?? ""),
+    max: String(query.max ?? ""),
+    delivery: String(query.delivery ?? ""),
+    sort: String(query.sort ?? "az"),
+    status: String(query.status ?? ""),
+    offset: Number.isFinite(offsetRaw) ? Math.max(0, Math.floor(offsetRaw)) : 0,
+    limit: Number.isFinite(limitRaw) ? Math.min(60, Math.max(1, Math.floor(limitRaw))) : 48,
+    includeSold,
+  };
+}
+
+export async function listUsernames(params) {
+  const where = [];
+  const values = [];
+
+  if (!params.includeSold) {
+    where.push("status = 'available'");
+  } else if (params.status === "available" || params.status === "sold") {
+    values.push(params.status);
+    where.push("status = ?");
+  }
+
+  if (params.q) {
+    values.push(`%${params.q.toLowerCase()}%`);
+    where.push("username_key like ?");
+  }
+
+  const min = decimalFromUnknown(params.min);
+  if (min) {
+    values.push(min);
+    where.push(`${priceExpr()} >= ?`);
+  }
+  const max = decimalFromUnknown(params.max);
+  if (max) {
+    values.push(max);
+    where.push(`${priceExpr()} <= ?`);
+  }
+
+  if (params.delivery === "Instant" || params.delivery === "Manual") {
+    values.push(params.delivery);
+    where.push("delivery = ?");
+  }
+
+  const whereSql = where.length ? `where ${where.join(" and ")}` : "";
+  const orderSql = SORTS[params.sort] ?? SORTS.az;
+  const total = Number(
+    (await sql(`select count(*) as count from usernames ${whereSql}`, values))[0]?.count ?? 0,
+  );
+
+  const items = await sql(
+    `select id, username, ${priceTextExpr()} as price, price_display,
+            ${oldPriceTextExpr()} as old_price, old_price_display, delivery, status
+     from usernames
+     ${whereSql}
+     order by ${orderSql}
+     limit ? offset ?`,
+    [...values, params.limit, params.offset],
+  );
+
+  return {
+    items: items.map((row) => ({
+      ...row,
+      id: Number(row.id),
+      price: String(row.price),
+      old_price: row.old_price == null ? null : String(row.old_price),
+    })),
+    total,
+  };
+}
+
+export function publicItem(row) {
+  return {
+    id: row.id,
+    username: row.username,
+    price: row.price,
+    price_display: row.price_display,
+    old_price: row.old_price,
+    old_price_display: row.old_price_display,
+    delivery: row.delivery,
+  };
+}

@@ -1,0 +1,46 @@
+.admin-page h2 { margin: 0 0 10px; font-size: 1.05rem; }
+.admin-page, .admin-page .toolbar, .admin-list, .admin-item { min-width: 0; max-width: 100%; }
+.admin-page .filters { width: 100%; }
+.admin-page .search.grow { flex: 1 1 100%; }
+.admin-page .sort { min-width: 0; flex: 1 1 140px; }
+.admin-top-actions { display: flex; gap: 8px; flex-wrap: nowrap; flex-shrink: 0; }
+.admin-page .brand { min-width: 0; }
+.admin-page .brand p { max-width: 11rem; }
+.admin-form { display: grid; gap: 10px; }
+.admin-form label, .grow { display: grid; gap: 4px; color: var(--muted); min-width: 0; }
+.grid-form { grid-template-columns: minmax(0, 1fr); }
+.muted, .error { color: var(--muted); }
+.error { color: var(--danger); }
+.admin-list { display: grid; gap: 10px; }
+.admin-item {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  overflow: hidden;
+}
+.admin-item header { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.admin-item h3 { margin: 0; overflow-wrap: anywhere; }
+.admin-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.admin-fields label { display: grid; gap: 4px; font-size: 0.85rem; color: var(--muted); min-width: 0; }
+.admin-item input, .admin-item select, .admin-form input, .admin-form select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.admin-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.admin-actions button { padding: 8px 12px; }
+.admin-actions .contact { width: auto; flex: 1 1 140px; }
+.danger { background: transparent; color: var(--danger); border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
+#bulkSample { margin: 8px 0; padding-left: 18px; color: var(--muted); }
+@media (min-width: 720px) {
+  .grid-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

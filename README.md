@@ -1,2 +1,106 @@
-# my-telegram-webapp
-First step
+# Username Bozori — Telegram Web App
+
+Bu loyiha 4 belgili Instagram username’larni ko‘rish va sotuvchi bilan bog‘lanish uchun mobilga mos Telegram Web App. Do‘kon sahifasi ochiq: qidiruv, filtr va `@cabror` chat havolasi kirishsiz ishlaydi. Narxlarni o‘zgartirish faqat admin panel orqali, `ADMIN_PASSWORD` bilan himoyalangan.
+
+Ma’lumotlar serverda saqlanadi. Admin narxni o‘zgartirsa, barcha tashrif buyuruvchilar yangi narxni darhol ko‘radi.
+
+## Mahalliy ishga tushirish
+
+Node.js 22 yoki undan yuqori versiya kerak.
+
+```bash
+npm install
+export ADMIN_PASSWORD='kuchli-maxfiy-parol'
+export DB_PATH=./data/app.db
+npm start
+```
+
+Brauzerda oching: [http://127.0.0.1:3000](http://127.0.0.1:3000)
+
+- Do‘kon: `/`
+- Admin panel: `/admin`
+- Holat tekshiruvi: `/api/health`
+
+`ADMIN_PASSWORD` o‘rnatilmasa, admin panel va barcha yozish API lari `401` qaytaradi.
+
+Birinchi ishga tushganda `data/usernames.json` dagi 4 648 ta username server bazasiga yoziladi. Keyingi ishga tushirishlar mavjud narxlarni qayta yozmaydi.
+
+Saqlash tartibi:
+
+- `DATABASE_URL` berilsa, Postgres ishlatiladi.
+- Aks holda SQLite ishlatiladi. Fayl yo‘li `DB_PATH` orqali beriladi, standart qiymat `./data/app.db`.
+
+## GitHub’ga joylash
+
+Repozitoriy: [https://github.com/uzbee/my-telegram-webapp](https://github.com/uzbee/my-telegram-webapp)
+
+```bash
+git clone https://github.com/uzbee/my-telegram-webapp.git
+cd my-telegram-webapp
+git add .
+git commit -m "Username Bozori Telegram Web App"
+git push origin main
+```
+
+Agar kod arxivdan ochilgan bo‘lsa:
+
+```bash
+tar -xzf my-telegram-webapp.tar.gz
+cd my-telegram-webapp
+git init
+git remote add origin https://github.com/uzbee/my-telegram-webapp.git
+git add .
+git commit -m "Username Bozori Telegram Web App"
+git branch -M main
+git push -u origin main
+```
+
+`.env`, `node_modules` va `data/app.db` ni GitHub’ga yuklamang.
+
+## Render’da 24/7 joylash
+
+1. [https://dashboard.render.com](https://dashboard.render.com) ga kiring.
+2. **New +** → **Blueprint** ni tanlang va GitHub’dagi `uzbee/my-telegram-webapp` repozitoriyni ulang.
+3. Render `render.yaml` ni o‘qiydi va Web Service yaratadi.
+4. `ADMIN_PASSWORD` Blueprint orqali avtomatik yaratiladi. Uni Render → service → **Environment** bo‘limidan nusxa oling. Bu parol admin panel uchun kerak.
+5. Health check manzili: `/api/health`.
+6. Deploy tugagach, Render HTTPS manzil beradi, masalan `https://my-telegram-webapp.onrender.com`.
+
+### Free tarif, disk va 24/7 haqida muhim eslatma
+
+Render **Free** Web Service faollik bo‘lmasa uxlab qoladi. Uyg‘onishi bir necha soniya yoki undan ko‘proq vaqt olishi mumkin. Free tarifda fayl tizimi ham **vaqtinchalik**: redeploy yoki restart dan keyin SQLite fayli yo‘qoladi va admin kiritgan narxlar qayta seedagi boshlang‘ich qiymatlarga tushishi mumkin.
+
+Narx o‘zgarishlari saqlanishi va ilova 24/7 ochiq turishi uchun quyidagilardan birini qiling:
+
+1. **Pullik instance + persistent disk.** `render.yaml` hozir `starter` tarif va `/var/data` diskini ulaydi. `DB_PATH=/var/data/app.db` shu diskka yozadi.
+2. **Render Postgres.** Postgres yarating, Web Service Environment ga `DATABASE_URL` ni qo‘ying. Bu holda disk shart emas, narxlar bazada qoladi.
+
+Agar faqat Free tarifda sinab ko‘rmoqchi bo‘lsangiz, `render.yaml` dagi `disk` blokini olib tashlang va `plan` ni `free` qiling. Bu holatda 24/7 ishlash va doimiy saqlash kafolatlanmaydi.
+
+Postgres ishlatilsa, `DATABASE_URL` SQLite’dan ustun turadi.
+
+## Telegram @BotFather ga ulash
+
+1. Telegram’da [@BotFather](https://t.me/BotFather) ni oching.
+2. Botingizni tanlang yoki `/newbot` bilan yangi bot yarating.
+3. Web App tugmasi uchun:
+   - `/mybots` → botingiz → **Bot Settings** → **Menu Button** → **Configure menu button**
+   - HTTPS manzilni kiriting, masalan `https://my-telegram-webapp.onrender.com`
+   - Tugma nomini yozing, masalan `Username Bozori`
+4. Yoki `/newapp` orqali Web App yarating va shu HTTPS URL ni bering.
+5. Botni ochib menyu tugmasini bosing. Ilova Telegram ichida ochiladi.
+
+Faqat `https://` manzil ishlaydi. `http://127.0.0.1:3000` Telegram Web App uchun yaramaydi.
+
+Sotib olish tugmasi `https://t.me/cabror` chatini username va joriy narx bilan ochadi.
+
+## Admin panel
+
+`/admin` sahifasida:
+
+- username qidirish va filtrlash
+- narx, eski narx, Instant/Manual va Mavjud/Sotilgan holatini tahrirlash
+- tanlangan narx oralig‘ida `+$`, `-$` yoki `%` bilan ommaviy yangilash
+- yangi username qo‘shish yoki e’lonni o‘chirish
+
+Sotilgan username’lar ochiq do‘konda ko‘rinmaydi.

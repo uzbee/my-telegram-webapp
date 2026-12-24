@@ -1,0 +1,34 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+#
+# 24/7 ishlashi va narx o'zgarishlari saqlanishi uchun:
+# - Free Web Service uxlab qoladi va fayl tizimi vaqtinchalik.
+# - Persistent disk faqat pullik instance da ishlaydi.
+# - Yoki Render Postgres ulang va DATABASE_URL ni qo'ying (disk shart emas).
+#
+# Free tarifda sinab ko'rish uchun disk blokini olib tashlang va plan ni free qiling.
+# Disksiz SQLite redeploy da yo'qoladi.
+
+services:
+  - type: web
+    name: my-telegram-webapp
+    runtime: node
+    plan: starter
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    disk:
+      name: username-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: ADMIN_PASSWORD
+        generateValue: true
+      - key: DB_PATH
+        value: /var/data/app.db
+      - key: DATABASE_URL
+        sync: false
