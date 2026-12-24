@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="Instagram">
+  <rect width="48" height="48" rx="12" fill="#131316"/>
+  <rect x="1.25" y="1.25" width="45.5" height="45.5" rx="11" fill="none" stroke="#d4af37" stroke-width="1.5"/>
+  <rect x="11.5" y="11.5" width="25" height="25" rx="7.5" fill="none" stroke="#e3c16a" stroke-width="2.5"/>
+  <circle cx="24" cy="24" r="6.4" fill="none" stroke="#e3c16a" stroke-width="2.5"/>
+  <circle cx="31.4" cy="16.6" r="1.7" fill="#d4af37"/>
+</svg>

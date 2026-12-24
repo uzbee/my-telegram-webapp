@@ -1,0 +1,833 @@
+import { createHmac } from "node:crypto";
+import { spawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { chromium } from "playwright";
+
+const base = process.env.BASE_URL || "http://127.0.0.1:3000";
+const password = process.env.ADMIN_PASSWORD || "";
+const DUMMY_BOT_TOKEN = "123456789:TEST-DUMMY-BOT-TOKEN";
+const PRIVATE_PRICE_KEYS = ["old_price", "old_price_display", "base_price", "cost"];
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+async function json(path, options) {
+  const res = await fetch(`${base}${path}`, options);
+  const data = await res.json().catch(() => ({}));
+  return { res, data };
+}
+
+async function text(path) {
+  const res = await fetch(`${base}${path}`);
+  return { res, body: await res.text() };
+}
+
+function assertPublicItem(item, label) {
+  assert(item && typeof item === "object", `${label} missing`);
+  assert(
+    Object.keys(item).sort().join(",") === "delivery,id,pinned,price,price_display,username",
+    `${label} keys ${Object.keys(item).join(",")}`,
+  );
+  for (const key of PRIVATE_PRICE_KEYS) {
+    assert(!(key in item), `${label} leaked ${key}`);
+  }
+  assert(item.price_display === `$${item.price}` || item.price_display.startsWith("$"), `${label} price_display`);
+  assert(typeof item.pinned === "boolean", `${label} pinned`);
+}
+
+async function collectPublicItems() {
+  const items = [];
+  let offset = 0;
+  let total = 0;
+  do {
+    const page = await json(`/api/usernames?limit=60&offset=${offset}&sort=az`);
+    assert(page.res.ok, `list page ${offset} failed`);
+    total = page.data.total;
+    items.push(...page.data.items);
+    offset += page.data.items.length;
+    if (!page.data.items.length) break;
+  } while (offset < total);
+  return { items, total };
+}
+
+const health = await json("/api/health");
+assert(health.res.status === 200, `health status ${health.res.status}`);
+assert(health.data.ok === true, "health not ok");
+assert(health.data.total === 4648, `expected 4648, got ${health.data.total}`);
+
+const all = await json("/api/usernames?limit=60&offset=0&sort=az");
+assert(all.res.ok, "list failed");
+assert(all.data.total === 4648, `storefront total ${all.data.total}`);
+assert(all.data.items.length === 48 || all.data.items.length === 60, "page size");
+all.data.items.forEach((item, index) => assertPublicItem(item, `list item ${index}`));
+
+const catalog = await collectPublicItems();
+assert(catalog.total === 4648, `catalog total ${catalog.total}`);
+assert(catalog.items.length === 4648, `catalog length ${catalog.items.length}`);
+const prices = catalog.items.map((item) => Number(item.price));
+assert(Math.min(...prices) === 65, `min price ${Math.min(...prices)}`);
+assert(Math.max(...prices) === 190, `max price ${Math.max(...prices)}`);
+
+for (const name of ["09bx", "0ec3", "0mxv"]) {
+  const found = await json(`/api/usernames?q=${name}`);
+  const item = found.data.items.find((row) => row.username === name);
+  assertPublicItem(item, name);
+  assert(item.price === "66" && item.price_display === "$66", `${name} expected $66, got ${item.price_display}`);
+}
+
+const search = await json("/api/usernames?q=3q0s");
+assert(search.data.items.some((item) => item.username === "3q0s"), "search 3q0s");
+search.data.items.forEach((item, index) => assertPublicItem(item, `search item ${index}`));
+
+const named = await json("/api/usernames?q=hj6b");
+assert(named.data.items[0]?.username === "hj6b", "search hj6b");
+assertPublicItem(named.data.items[0], "hj6b");
+assert(named.data.items[0].price_display === "$66.22", "hj6b sale price $66.22");
+
+const long = await json("/api/usernames?q=lq3m");
+assert(long.data.items[0]?.username === "lq3m", "search lq3m");
+assertPublicItem(long.data.items[0], "lq3m");
+assert(long.data.items[0].price_display === "$72.749", "lq3m sale price $72.749");
+
+const range = await json("/api/usernames?min=25&max=50&limit=60");
+assert(range.data.total === 4648, `public min/max should be ignored, got ${range.data.total}`);
+range.data.items.forEach((item, index) => assertPublicItem(item, `range item ${index}`));
+
+const instant = await json("/api/usernames?delivery=Instant&limit=20");
+assert(instant.data.items.every((item) => item.delivery === "Instant"), "instant filter");
+instant.data.items.forEach((item, index) => assertPublicItem(item, `instant item ${index}`));
+
+const cheap = await json("/api/usernames?sort=price_asc&limit=5");
+const expensive = await json("/api/usernames?sort=price_desc&limit=5");
+assert(Number(cheap.data.items[0].price) <= Number(cheap.data.items[4].price), "public sort cheap");
+assert(Number(expensive.data.items[0].price) >= Number(expensive.data.items[4].price), "public sort expensive");
+assert(Number(cheap.data.items[0].price) === 65, `cheapest should be 65, got ${cheap.data.items[0].price}`);
+assert(Number(expensive.data.items[0].price) === 190, `most expensive should be 190, got ${expensive.data.items[0].price}`);
+
+const storefront = await text("/");
+assert(storefront.res.ok, "storefront html failed");
+assert(!storefront.body.includes("priceChips"), "storefront still has price chips");
+assert(!storefront.body.includes("themeToggle"), "storefront still has theme toggle");
+assert(storefront.body.includes("A–Z"), "storefront missing A-Z sort");
+assert(storefront.body.includes("Narx ↑"), "storefront missing price sort");
+assert(storefront.body.includes("Raqamli Mahsulot"), "storefront missing new brand");
+assert(storefront.body.includes("hursandmiz"), "storefront missing new subtitle");
+assert(!storefront.body.includes("Username Bozori"), "storefront still uses old brand");
+assert(!storefront.body.includes("deliveryChips"), "storefront still has delivery chips");
+assert(!storefront.body.includes("Instant"), "storefront still shows Instant");
+assert(!storefront.body.includes("Manual"), "storefront still shows Manual");
+assert(storefront.body.includes("Uzcard"), "storefront missing Uzcard");
+assert(storefront.body.includes("Humo"), "storefront missing Humo");
+assert(storefront.body.includes("Visa"), "storefront missing Visa");
+assert(storefront.body.includes("Mastercard"), "storefront missing Mastercard");
+assert(storefront.body.includes("BTC"), "storefront missing BTC");
+assert(storefront.body.includes("USDT"), "storefront missing USDT");
+assert(storefront.body.includes("max=1 soat"), "storefront missing payment warning");
+assert(storefront.body.includes("o222"), "storefront missing premium o222");
+assert(storefront.body.includes("77xx"), "storefront missing premium 77xx");
+assert(storefront.body.includes("c77r"), "storefront missing premium c77r");
+assert(!/premium-card[\s\S]*\$\d/.test(storefront.body), "premium cards should not invent prices");
+assert(storefront.body.includes('id="intro"'), "storefront missing intro overlay");
+assert(storefront.body.includes("IGusr"), "storefront intro missing IGusr wordmark");
+assert(storefront.body.includes("Digital Product"), "storefront intro missing Digital Product subtitle");
+assert(storefront.body.includes("intro-lockup"), "storefront intro missing lockup");
+assert(storefront.body.includes('id="introWavePath"'), "storefront intro missing liquid wave");
+assert(storefront.body.includes("/assets/igusr-logo.png"), "storefront missing intro logo");
+assert(storefront.body.includes("O‘tkazib yuborish"), "storefront missing skip button");
+assert(storefront.body.includes('id="adminTopBtn"'), "storefront missing owner admin button");
+assert(storefront.body.includes('id="menuBtn"'), "storefront missing menu button");
+assert(storefront.body.includes('data-platform="telegram"'), "storefront missing telegram platform");
+assert(storefront.body.includes("/assets/platforms/telegram.jpg"), "telegram logo missing");
+assert(storefront.body.includes('data-cat="3L"'), "storefront missing 3L category");
+assert(storefront.body.includes('class="admin-top-btn hidden"'), "owner admin button should start hidden");
+assert(storefront.body.includes('class="admin-link" href="/admin"'), "footer admin link missing");
+assert(storefront.body.includes('data-pattern="L"'), "storefront missing L pattern filter");
+assert(storefront.body.includes('data-pattern="N"'), "storefront missing N pattern filter");
+assert(storefront.body.includes('data-pattern="M"'), "storefront missing M pattern filter");
+assert(storefront.body.includes('data-pattern="NL"'), "storefront missing NL pattern filter");
+assert(storefront.body.includes('href="https://t.me/nx1w"'), "storefront missing creator link");
+assert(storefront.body.includes("creator: @Nx1w"), "storefront missing creator label");
+
+const adminPage = await text("/admin");
+assert(adminPage.res.ok, "admin html failed");
+assert(!adminPage.body.includes('id="intro"'), "admin should not load intro overlay");
+assert(!adminPage.body.includes("/intro.js"), "admin should not load intro.js");
+assert(!adminPage.body.includes("Instant"), "admin should not show Instant");
+assert(!adminPage.body.includes("Manual"), "admin should not show Manual");
+assert(!adminPage.body.includes("Yetkazib berish"), "admin should not show delivery controls");
+assert(adminPage.body.includes("1-qator tartibi"), "admin missing pin rank field");
+assert(adminPage.body.includes("To‘lov rekvizitlari"), "admin missing payment requisites");
+const addFormAt = adminPage.body.indexOf('id="addForm"');
+const bulkFormAt = adminPage.body.indexOf('id="bulkForm"');
+const payAdminAt = adminPage.body.indexOf('id="payAdminList"');
+const adminSearchAt = adminPage.body.indexOf('id="adminSearch"');
+const adminListAt = adminPage.body.indexOf('id="adminList"');
+assert(addFormAt > 0 && addFormAt < bulkFormAt, "add form should sit above bulk pricing");
+assert(bulkFormAt < payAdminAt && payAdminAt < adminSearchAt, "payment requisites should sit below bulk pricing");
+assert(adminSearchAt < adminListAt, "search and list should follow payment requisites");
+assert(adminPage.body.includes("<details class=\"toolbar admin-bulk\">"), "bulk pricing should be collapsible");
+assert(adminPage.body.includes('id="addStatus"'), "add form should have inline status");
+for (const id of [
+  "addForm",
+  "bulkForm",
+  "bulkPreview",
+  "bulkPreviewText",
+  "bulkSample",
+  "bulkConfirm",
+  "adminSearch",
+  "adminStatus",
+  "adminCount",
+  "adminList",
+  "adminMore",
+  "payAdminList",
+]) {
+  assert(adminPage.body.includes(`id="${id}"`), `admin missing #${id}`);
+}
+
+const publicPayments = await json("/api/payments");
+assert(publicPayments.res.ok, "public payments failed");
+assert(publicPayments.res.headers.get("cache-control") === "no-store", "payments should be no-store");
+assert(Array.isArray(publicPayments.data.items) && publicPayments.data.items.length === 6, "expected 6 payment methods");
+assert(publicPayments.data.items[0]?.id === "uzcard", "uzcard should be first");
+assert(publicPayments.data.items[0]?.value === "8600 1234 5678 0001", "uzcard default value");
+assert(publicPayments.data.items.every((item) => item.enabled === true), "public payments should be enabled");
+
+const unauthPayments = await fetch(`${base}/api/admin/payments`);
+assert(unauthPayments.status === 401, `unauth admin payments ${unauthPayments.status}`);
+const unauthPayPut = await fetch(`${base}/api/admin/payments/uzcard`, {
+  method: "PUT",
+  headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+  body: JSON.stringify({ value: "8600 0000 0000 0000" }),
+});
+assert(unauthPayPut.status === 401, `unauth payment put ${unauthPayPut.status}`);
+
+const storeJs = await text("/store.js");
+assert(storeJs.body.includes("price_display"), "store.js should read sale price_display");
+assert(storeJs.body.includes("Screenshot yuboraman."), "contact text missing");
+assert(storeJs.body.includes("modal.priceDisplay"), "telegram text should include sale price");
+assert(storeJs.body.includes("/api/payments"), "store.js should load payment methods from API");
+assert(storeJs.body.includes("window.PAYMENT_METHODS"), "store.js should keep payments.js fallback");
+
+const paymentsJs = await text("/payments.js");
+assert(paymentsJs.body.includes("8600 1234 5678 0001"), "demo uzcard missing");
+assert(paymentsJs.body.includes("DEMO"), "payments config missing DEMO notes");
+
+const styles = await text("/styles.css");
+assert(styles.body.includes("repeat(4, minmax(0, 1fr))"), "storefront grid is not 4 columns");
+assert(styles.body.includes("#0b0b0d"), "black gold background missing");
+assert(styles.body.includes("#d4af37"), "gold accent missing");
+
+const unauth = await fetch(`${base}/api/admin/usernames/1`, {
+  method: "PATCH",
+  headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+  body: JSON.stringify({ price: "99" }),
+});
+assert(unauth.status === 401, `unauth write ${unauth.status}`);
+
+const unauthList = await fetch(`${base}/api/admin/usernames`);
+assert(unauthList.status === 401, `unauth admin list ${unauthList.status}`);
+
+function signInitData(fields, token) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(fields)) params.set(key, String(value));
+  const pairs = [...params.entries()].sort((left, right) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0));
+  const dataCheckString = pairs.map(([key, value]) => `${key}=${value}`).join("\n");
+  const secret = createHmac("sha256", "WebAppData").update(token).digest();
+  const hash = createHmac("sha256", secret).update(dataCheckString).digest("hex");
+  params.set("hash", hash);
+  return params.toString();
+}
+
+function userField(id, username) {
+  return JSON.stringify({ id, username, first_name: "Test" });
+}
+
+async function postJson(url, body) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { res, data };
+}
+
+async function waitForHealth(url) {
+  const started = Date.now();
+  while (Date.now() - started < 20000) {
+    try {
+      const res = await fetch(`${url}/api/health`);
+      if (res.ok) return;
+    } catch {
+      // Server is still starting.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  throw new Error(`telegram test server did not start at ${url}`);
+}
+
+async function withSeedServer(dbPath, fn) {
+  const port = 3700 + Math.floor(Math.random() * 200);
+  const child = spawn(process.execPath, ["server.js"], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      DB_PATH: dbPath,
+      DATABASE_URL: "",
+      ADMIN_PASSWORD: "verify-local-test-password",
+      NODE_ENV: "test",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  child.stdout.on("data", (chunk) => {
+    output += chunk;
+  });
+  child.stderr.on("data", (chunk) => {
+    output += chunk;
+  });
+  const url = `http://127.0.0.1:${port}`;
+  try {
+    await waitForHealth(url);
+    await fn(url, () => output);
+  } catch (error) {
+    error.message = `${error.message}\n${output.slice(-800)}`;
+    throw error;
+  } finally {
+    child.kill("SIGTERM");
+    await new Promise((resolve) => child.once("exit", resolve));
+  }
+}
+
+async function withTelegramServer(env, fn) {
+  const dir = mkdtempSync(path.join(tmpdir(), "tg-verify-"));
+  const port = 3200 + Math.floor(Math.random() * 500);
+  const child = spawn(process.execPath, ["server.js"], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      DB_PATH: path.join(dir, "app.db"),
+      DATABASE_URL: "",
+      BOT_TOKEN: env.BOT_TOKEN ?? "",
+      ADMIN_TELEGRAM_ID: env.ADMIN_TELEGRAM_ID ?? "",
+      ADMIN_TELEGRAM_USERNAME: env.ADMIN_TELEGRAM_USERNAME ?? "",
+      ADMIN_PASSWORD: "verify-local-test-password",
+      NODE_ENV: "test",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  child.stdout.on("data", (chunk) => {
+    output += chunk;
+  });
+  child.stderr.on("data", (chunk) => {
+    output += chunk;
+  });
+  const url = `http://127.0.0.1:${port}`;
+  try {
+    await waitForHealth(url);
+    await fn(url);
+  } catch (error) {
+    error.message = `${error.message}\n${output.slice(-800)}`;
+    throw error;
+  } finally {
+    child.kill("SIGTERM");
+  }
+}
+
+function assertCheckShape(data, label) {
+  assert(data && typeof data === "object", `${label} missing body`);
+  assert(
+    Object.keys(data).sort().join(",") === "autoLoginEnabled,idConfigured,isAdmin,telegramConfigured",
+    `${label} keys ${Object.keys(data).join(",")}`,
+  );
+  const serialized = JSON.stringify(data);
+  assert(!serialized.includes(DUMMY_BOT_TOKEN), `${label} leaked bot token`);
+  assert(!serialized.includes("424242"), `${label} leaked telegram id`);
+  assert(!serialized.includes("owneradmin"), `${label} leaked telegram username`);
+}
+
+await withTelegramServer(
+  { BOT_TOKEN: DUMMY_BOT_TOKEN, ADMIN_TELEGRAM_USERNAME: "owneradmin" },
+  async (url) => {
+    const now = Math.floor(Date.now() / 1000);
+    const validUser = signInitData(
+      { auth_date: String(now), query_id: "AAE-user", user: userField(111, "owneradmin") },
+      DUMMY_BOT_TOKEN,
+    );
+    const missing = await postJson(`${url}/api/telegram/check`, {});
+    assert(missing.res.ok, "missing initData check status");
+    assertCheckShape(missing.data, "missing check");
+    assert(missing.data.isAdmin === false && missing.data.autoLoginEnabled === false, "missing initData should deny");
+
+    const tampered = await postJson(`${url}/api/telegram/check`, { initData: `${validUser}&x=1` });
+    assert(tampered.data.isAdmin === false, "tampered initData should deny button");
+    const tamperedLogin = await postJson(`${url}/api/admin/telegram-login`, { initData: `${validUser}&x=1` });
+    assert(tamperedLogin.res.status === 401, `tampered telegram-login ${tamperedLogin.res.status}`);
+
+    const expired = signInitData(
+      { auth_date: String(now - 90000), user: userField(111, "owneradmin") },
+      DUMMY_BOT_TOKEN,
+    );
+    const expiredCheck = await postJson(`${url}/api/telegram/check`, { initData: expired });
+    assert(expiredCheck.data.isAdmin === false, "expired initData should deny");
+    const expiredLogin = await postJson(`${url}/api/admin/telegram-login`, { initData: expired });
+    assert(expiredLogin.res.status === 401, `expired telegram-login ${expiredLogin.res.status}`);
+
+    const usernameCheck = await postJson(`${url}/api/telegram/check`, { initData: validUser });
+    assertCheckShape(usernameCheck.data, "username check");
+    assert(usernameCheck.data.isAdmin === true, "username match should show admin button");
+    assert(usernameCheck.data.autoLoginEnabled === false, "username match must not enable auto login");
+    assert(usernameCheck.data.telegramConfigured === true, "telegramConfigured");
+    assert(usernameCheck.data.idConfigured === false, "idConfigured false without numeric id");
+    const usernameLogin = await postJson(`${url}/api/admin/telegram-login`, { initData: validUser });
+    assert(usernameLogin.res.status === 401, `username-only telegram-login ${usernameLogin.res.status}`);
+  },
+);
+
+await withTelegramServer(
+  { BOT_TOKEN: DUMMY_BOT_TOKEN, ADMIN_TELEGRAM_ID: "424242", ADMIN_TELEGRAM_USERNAME: "owneradmin" },
+  async (url) => {
+    const now = Math.floor(Date.now() / 1000);
+    const owner = signInitData(
+      { auth_date: String(now), user: userField(424242, "owneradmin") },
+      DUMMY_BOT_TOKEN,
+    );
+    const other = signInitData(
+      { auth_date: String(now), user: userField(999001, "someone") },
+      DUMMY_BOT_TOKEN,
+    );
+
+    const ownerCheck = await postJson(`${url}/api/telegram/check`, { initData: owner });
+    assertCheckShape(ownerCheck.data, "owner check");
+    assert(ownerCheck.data.isAdmin === true, "owner id should show admin button");
+    assert(ownerCheck.data.autoLoginEnabled === true, "owner id should enable auto login");
+    assert(ownerCheck.data.idConfigured === true, "idConfigured");
+
+    const ownerLogin = await postJson(`${url}/api/admin/telegram-login`, { initData: owner });
+    assert(ownerLogin.res.status === 200, `owner telegram-login ${ownerLogin.res.status}`);
+    assert(ownerLogin.data.ok === true, "owner telegram-login body");
+    const cookie = ownerLogin.res.headers.get("set-cookie");
+    assert(cookie && cookie.includes("HttpOnly"), "telegram login cookie");
+    const adminList = await fetch(`${url}/api/admin/usernames?limit=1`, { headers: { cookie } });
+    assert(adminList.ok, `telegram session admin list ${adminList.status}`);
+
+    const otherCheck = await postJson(`${url}/api/telegram/check`, { initData: other });
+    assert(otherCheck.data.isAdmin === false, "other user should not see admin button");
+    assert(otherCheck.data.autoLoginEnabled === false, "other user auto login");
+    const otherLogin = await postJson(`${url}/api/admin/telegram-login`, { initData: other });
+    assert(otherLogin.res.status === 401, `other user telegram-login ${otherLogin.res.status}`);
+  },
+);
+
+{
+  const dir = mkdtempSync(path.join(tmpdir(), "seed-verify-"));
+  const dbPath = path.join(dir, "app.db");
+  await withSeedServer(dbPath, async (url, readOutput) => {
+    const health = await fetch(`${url}/api/health`).then((res) => res.json());
+    assert(health.total === 4648, `fresh seed total ${health.total}`);
+    assert(/seed: inserted \d+ rows in \d+ms/.test(readOutput()), `fresh seed log: ${readOutput()}`);
+  });
+  await withSeedServer(dbPath, async (_url, readOutput) => {
+    assert(readOutput().includes("seed: skipped (already seeded)"), `second boot log: ${readOutput()}`);
+  });
+  const db = new DatabaseSync(dbPath);
+  db.prepare("delete from app_kv where name = ?").run("seed_version");
+  const markup = db.prepare("select value from app_kv where name = ?").get("sale_markup_v1");
+  assert(markup?.value === "1", "preseeded db missing sale_markup_v1");
+  db.close();
+  await withSeedServer(dbPath, async (_url, readOutput) => {
+    assert(readOutput().includes("seed: skipped (already seeded)"), `preseeded skip log: ${readOutput()}`);
+  });
+  const marked = new DatabaseSync(dbPath);
+  const version = marked.prepare("select value from app_kv where name = ?").get("seed_version");
+  marked.close();
+  assert(version?.value === "ig4_v1", "preseeded db should set seed_version");
+}
+
+if (!password) {
+  const login = await fetch(`${base}/api/admin/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    body: JSON.stringify({ password: "anything" }),
+  });
+  assert(login.status === 401, "login locked without password");
+  console.log("verify: public checks passed; admin password unset");
+  process.exit(0);
+}
+
+const login = await fetch(`${base}/api/admin/login`, {
+  method: "POST",
+  headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+  body: JSON.stringify({ password }),
+});
+assert(login.status === 200, `login ${login.status}`);
+const cookie = login.headers.get("set-cookie");
+assert(cookie && cookie.includes("HttpOnly"), "httponly cookie");
+
+const adminNine = await json("/api/admin/usernames?q=09bx", { headers: { cookie } });
+assert(adminNine.data.items[0]?.price_display === "$66", "admin 09bx should be $66");
+
+const adminList = await json("/api/admin/usernames?q=hj6b", { headers: { cookie } });
+assert(adminList.res.ok, "admin list failed");
+const original = adminList.data.items[0];
+assert(original?.username === "hj6b", "admin search hj6b");
+assert(original.price_display === "$66.22", "admin still exposes exact price $66.22");
+
+const adminLong = await json("/api/admin/usernames?q=lq3m", { headers: { cookie } });
+assert(adminLong.data.items[0]?.price_display === "$72.749", "admin exact price $72.749");
+assert(adminLong.data.items[0]?.old_price_display === "$1000", "admin old price preserved");
+
+const adminRange = await json("/api/admin/usernames?min=65&max=90&limit=60", { headers: { cookie } });
+assert(adminRange.data.items.every((item) => Number(item.price) >= 65 && Number(item.price) <= 90), "admin price range");
+
+const adminCheap = await json("/api/admin/usernames?sort=price_asc&limit=5", { headers: { cookie } });
+const adminExpensive = await json("/api/admin/usernames?sort=price_desc&limit=5", { headers: { cookie } });
+assert(Number(adminCheap.data.items[0].price) <= Number(adminCheap.data.items[4].price), "admin sort cheap");
+assert(Number(adminExpensive.data.items[0].price) >= Number(adminExpensive.data.items[4].price), "admin sort expensive");
+
+const edited = await fetch(`${base}/api/admin/usernames/${original.id}`, {
+  method: "PATCH",
+  headers: {
+    "content-type": "application/json",
+    cookie,
+    "sec-fetch-site": "same-origin",
+  },
+  body: JSON.stringify({ price: "66.99" }),
+});
+assert(edited.ok, "edit failed");
+const afterAdmin = await json("/api/admin/usernames?q=hj6b", { headers: { cookie } });
+assert(afterAdmin.data.items[0].price_display === "$66.99", "admin price did not persist");
+const afterPublic = await json("/api/usernames?q=hj6b");
+assertPublicItem(afterPublic.data.items[0], "public after admin edit");
+assert(afterPublic.data.items[0].price_display === "$66.99", "storefront did not receive admin price");
+
+const restored = await fetch(`${base}/api/admin/usernames/${original.id}`, {
+  method: "PATCH",
+  headers: {
+    "content-type": "application/json",
+    cookie,
+    "sec-fetch-site": "same-origin",
+  },
+  body: JSON.stringify({ price: "66.22", old_price: "" }),
+});
+assert(restored.ok, "restore failed");
+const back = await json("/api/admin/usernames?q=hj6b", { headers: { cookie } });
+assert(back.data.items[0].price_display === "$66.22", "price not restored");
+
+const adminHeaders = {
+  "content-type": "application/json",
+  cookie,
+  "sec-fetch-site": "same-origin",
+};
+
+const adminPays = await json("/api/admin/payments", { headers: { cookie } });
+assert(adminPays.res.ok, "admin payments failed");
+assert(adminPays.data.items.length === 6, "admin should see 6 payment methods");
+const originalUzcard = adminPays.data.items.find((item) => item.id === "uzcard");
+assert(originalUzcard?.value, "admin uzcard missing");
+
+const badPay = await fetch(`${base}/api/admin/payments/uzcard`, {
+  method: "PUT",
+  headers: adminHeaders,
+  body: JSON.stringify({ value: "" }),
+});
+assert(badPay.status === 400, `empty payment value ${badPay.status}`);
+const missingPay = await fetch(`${base}/api/admin/payments/unknown`, {
+  method: "PUT",
+  headers: adminHeaders,
+  body: JSON.stringify({ value: "8600 1234 5678 0001" }),
+});
+assert(missingPay.status === 404, `unknown payment ${missingPay.status}`);
+
+const editedPay = await fetch(`${base}/api/admin/payments/uzcard`, {
+  method: "PUT",
+  headers: adminHeaders,
+  body: JSON.stringify({ note: "VERIFY NOTE", enabled: true }),
+});
+assert(editedPay.ok, "payment edit failed");
+const publicAfterPay = await json("/api/payments");
+assert(publicAfterPay.data.items.find((item) => item.id === "uzcard")?.note === "VERIFY NOTE", "public payments did not refresh");
+
+const disabledPay = await fetch(`${base}/api/admin/payments/humo`, {
+  method: "PUT",
+  headers: adminHeaders,
+  body: JSON.stringify({ enabled: false }),
+});
+assert(disabledPay.ok, "disable humo failed");
+const publicDisabled = await json("/api/payments");
+assert(!publicDisabled.data.items.some((item) => item.id === "humo"), "disabled humo still public");
+assert(publicDisabled.data.items.length === 5, "public payments should hide disabled");
+
+const restoredPay = await fetch(`${base}/api/admin/payments/uzcard`, {
+  method: "PUT",
+  headers: adminHeaders,
+  body: JSON.stringify({
+    label: originalUzcard.label,
+    value: originalUzcard.value,
+    note: originalUzcard.note,
+    enabled: true,
+    sort_order: originalUzcard.sort_order,
+  }),
+});
+assert(restoredPay.ok, "restore uzcard failed");
+const restoredHumo = await fetch(`${base}/api/admin/payments/humo`, {
+  method: "PUT",
+  headers: adminHeaders,
+  body: JSON.stringify({ enabled: true }),
+});
+assert(restoredHumo.ok, "restore humo failed");
+
+const lastPublic = await json("/api/usernames?sort=za&limit=1");
+const pinTarget = lastPublic.data.items[0];
+assert(pinTarget?.username, "missing last username for pin test");
+const pinAdmin = await json(`/api/admin/usernames?q=${encodeURIComponent(pinTarget.username)}`, { headers: { cookie } });
+const pinRow = pinAdmin.data.items.find((item) => item.username === pinTarget.username);
+assert(pinRow?.id, "admin pin target missing");
+
+const pinned = await fetch(`${base}/api/admin/usernames/${pinRow.id}`, {
+  method: "PATCH",
+  headers: adminHeaders,
+  body: JSON.stringify({ pin_rank: 1 }),
+});
+assert(pinned.ok, "pin update failed");
+const pinnedBody = await pinned.json();
+assert(pinnedBody.pin_rank === 1, "pin_rank not saved");
+const firstAz = await json("/api/usernames?sort=az&limit=4");
+assert(firstAz.data.items[0]?.username === pinTarget.username, `pinned item should lead az, got ${firstAz.data.items[0]?.username}`);
+assert(firstAz.data.items[0]?.pinned === true, "pinned flag missing");
+const pinnedFilter = await json("/api/admin/usernames?status=pinned&limit=10", { headers: { cookie } });
+assert(pinnedFilter.data.items.some((item) => item.username === pinTarget.username), "pinned filter missed item");
+
+const cleared = await fetch(`${base}/api/admin/usernames/${pinRow.id}`, {
+  method: "PATCH",
+  headers: adminHeaders,
+  body: JSON.stringify({ pin_rank: "" }),
+});
+assert(cleared.ok, "clear pin failed");
+const clearedBody = await cleared.json();
+assert(clearedBody.pin_rank == null, "pin_rank not cleared");
+const afterClear = await json("/api/usernames?sort=az&limit=1");
+assert(afterClear.data.items[0]?.username !== pinTarget.username || afterClear.data.items[0]?.pinned === false, "cleared pin still first");
+
+const created = await fetch(`${base}/api/admin/usernames`, {
+  method: "POST",
+  headers: adminHeaders,
+  body: JSON.stringify({ username: "zzq9", price: "66", pin_rank: 2 }),
+});
+assert(created.status === 201, `create pinned username ${created.status}`);
+const createdBody = await created.json();
+const createdAdmin = await json("/api/admin/usernames?q=zzq9", { headers: { cookie } });
+assert(createdAdmin.data.items[0]?.pin_rank === 2, "created pin_rank missing");
+assert(createdAdmin.data.items[0]?.delivery === "Manual", "omitted delivery should default to Manual");
+const deleted = await fetch(`${base}/api/admin/usernames/${createdBody.id}`, {
+  method: "DELETE",
+  headers: adminHeaders,
+});
+assert(deleted.ok, "cleanup created username failed");
+
+{
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+  await page.click("#introSkip");
+  await page.waitForFunction(() => document.getElementById("intro")?.hidden);
+  await page.waitForSelector("#grid .card");
+
+  async function openCheckout(label) {
+    await page.locator("#grid .card").first().click();
+    await page.waitForSelector("#flipOverlay:not([hidden])");
+    const box = await page.locator("#flipOverlay").boundingBox();
+    assert(box, `${label} checkout missing`);
+    assert(box.y >= -2 && box.y <= 12, `${label} checkout top ${box.y}`);
+    assert(box.y + box.height <= 846, `${label} checkout bottom ${box.y + box.height}`);
+    assert(box.height >= 600, `${label} checkout height ${box.height}`);
+  }
+
+  await openCheckout("top");
+  assert(await page.locator("#receiptMethod").textContent() === "Uzcard", "checkout should start on Uzcard");
+  await page.locator("#flipClose").click();
+  await page.waitForFunction(() => document.getElementById("flipOverlay").hidden);
+
+  for (let i = 0; i < 8; i += 1) {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(250);
+    const y = await page.evaluate(() => window.scrollY);
+    if (y >= 1200) break;
+  }
+  await page.evaluate(() => window.scrollTo(0, Math.max(1200, window.scrollY)));
+  const scrolled = await page.evaluate(() => window.scrollY);
+  assert(scrolled >= 1200, `expected scrolled checkout, got ${scrolled}`);
+  await page.evaluate(() => {
+    const cards = [...document.querySelectorAll("#grid .card")];
+    const visible = cards.find((card) => {
+      const rect = card.getBoundingClientRect();
+      return rect.top > 80 && rect.bottom < window.innerHeight - 20;
+    });
+    visible?.click();
+  });
+  await page.waitForSelector("#flipOverlay:not([hidden])");
+  const scrolledBox = await page.locator("#flipOverlay").boundingBox();
+  assert(scrolledBox, "scrolled checkout missing");
+  assert(scrolledBox.y >= -2 && scrolledBox.y <= 12, `scrolled checkout top ${scrolledBox.y}`);
+  assert(scrolledBox.y + scrolledBox.height <= 846, `scrolled checkout bottom ${scrolledBox.y + scrolledBox.height}`);
+  assert(scrolledBox.height >= 600, `scrolled checkout height ${scrolledBox.height}`);
+
+  await page.locator('#payDots button[data-index="1"]').click();
+  await page.waitForFunction(() => document.getElementById("receiptMethod").textContent === "Humo");
+  assert(await page.locator("#receiptValue").textContent(), "humo rekvizit missing");
+  assert(await page.locator('#payDots button[data-index="1"]').evaluate((node) => node.classList.contains("is-active")), "humo dot inactive");
+
+  await page.locator('#payDots button[data-index="4"]').click();
+  await page.waitForFunction(() => ["BTC", "USDT"].includes(document.getElementById("receiptMethod").textContent));
+  const lateMethod = await page.locator("#receiptMethod").textContent();
+  assert(lateMethod === "BTC" || lateMethod === "USDT", `late method ${lateMethod}`);
+  assert(await page.locator('#payDots button.is-active').getAttribute("data-index") === "4", "late dot inactive");
+
+  await page.locator("#flipClose").click();
+  await page.waitForFunction(() => document.getElementById("flipOverlay").hidden);
+  await page.click("#menuBtn");
+  await page.waitForFunction(() => document.body.classList.contains("drawer-open"));
+  assert(await page.locator(".platform-btn").count() === 6, "drawer should show 6 platforms");
+  await browser.close();
+}
+
+{
+  const counts = {};
+  for (const pattern of ["L", "N", "M", "NL"]) {
+    const pageData = await json(`/api/usernames?pattern=${pattern}&limit=1`);
+    assert(pageData.res.ok, `pattern ${pattern} failed`);
+    counts[pattern] = pageData.data.total;
+  }
+  console.log(`pattern counts: L=${counts.L} N=${counts.N} M=${counts.M} NL=${counts.NL}`);
+  const expected = { L: 0, N: 0, M: 0, NL: 0 };
+  for (const item of catalog.items) {
+    const clean = String(item.username || "").replace(/^@/, "").toLowerCase();
+    const letters = /^[a-z]+$/.test(clean);
+    const digits = /^[0-9]+$/.test(clean);
+    if (letters) expected.L += 1;
+    if (digits) expected.N += 1;
+    if (!letters && !digits) expected.M += 1;
+    if (/^[a-z0-9]{4}$/.test(clean) && (clean.match(/[a-z]/g) || []).length === 1 && (clean.match(/[0-9]/g) || []).length === 3) {
+      expected.NL += 1;
+    }
+  }
+  for (const pattern of ["L", "N", "M", "NL"]) {
+    assert(counts[pattern] === expected[pattern], `pattern ${pattern} total ${counts[pattern]} expected ${expected[pattern]}`);
+  }
+  const nlFour = await json("/api/usernames?pattern=NL&len=4&limit=1");
+  assert(nlFour.data.total === counts.NL, `NL + 4L total ${nlFour.data.total}`);
+
+  const browser = await chromium.launch({ headless: true });
+  for (const size of [
+    { width: 320, height: 568 },
+    { width: 390, height: 844 },
+    { width: 768, height: 1024 },
+    { width: 1280, height: 800 },
+  ]) {
+    const page = await browser.newPage({ viewport: size });
+    await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+    await page.click("#introSkip");
+    await page.waitForFunction(() => document.getElementById("intro")?.hidden);
+    await page.waitForSelector("#grid .card");
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    assert(overflow.scrollWidth <= overflow.innerWidth, `${size.width} overflow ${overflow.scrollWidth}`);
+
+    if (size.width === 390) {
+      const creator = page.locator(".creator-link");
+      assert(await creator.isVisible(), "creator link hidden");
+      assert(await creator.getAttribute("href") === "https://t.me/nx1w", "creator href");
+      assert((await creator.textContent())?.includes("creator: @Nx1w"), "creator text");
+
+      const allCount = await page.locator("#resultCount").textContent();
+      for (const pattern of ["L", "N", "M", "NL"]) {
+        await page.click(`.pattern-btn[data-pattern="${pattern}"]`);
+        await page.waitForFunction((expected) => {
+          const text = document.getElementById("resultCount")?.textContent || "";
+          const digits = String(expected).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+          return text.includes(digits) && text.includes("ta username") && !text.includes("Yuklanmoqda");
+        }, counts[pattern]);
+        const shown = await page.locator("#resultCount").textContent();
+        const digits = String(counts[pattern]).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+        assert(shown?.includes(digits), `${pattern} count ${shown} expected ${digits}`);
+        await page.click(`.pattern-btn[data-pattern="${pattern}"]`);
+        await page.waitForFunction(() => (document.getElementById("resultCount")?.textContent || "").includes("4 648"));
+      }
+      assert(allCount?.includes("4 648"), "default count");
+
+      for (let i = 0; i < 8; i += 1) {
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        await page.waitForTimeout(200);
+        if ((await page.evaluate(() => window.scrollY)) >= 1200) break;
+      }
+      await page.evaluate(() => window.scrollTo(0, Math.max(1200, window.scrollY)));
+      const scrolledY = await page.evaluate(() => window.scrollY);
+      assert(scrolledY >= 1200, "drawer scroll setup");
+      await page.evaluate(() => document.getElementById("menuBtn").click());
+      await page.waitForFunction(() => document.body.classList.contains("drawer-open"));
+      await page.waitForTimeout(400);
+      const drawerBox = await page.locator("#appShell").boundingBox();
+      assert(drawerBox, "drawer shell missing");
+      assert(drawerBox.y > 40 && drawerBox.y < 160, `drawer shell top ${drawerBox.y}`);
+      assert(drawerBox.y + drawerBox.height <= 846, `drawer shell bottom ${drawerBox.y + drawerBox.height}`);
+      assert(drawerBox.height < 800, `drawer shell should be scaled, height ${drawerBox.height}`);
+      const shellScroll = await page.evaluate(() => document.getElementById("appShell").scrollTop);
+      assert(shellScroll >= 1100, `drawer shell lost scroll snapshot ${shellScroll}`);
+      const visibleName = await page.evaluate(() => {
+        const cards = [...document.querySelectorAll("#grid .card")];
+        return cards.find((card) => {
+          const rect = card.getBoundingClientRect();
+          return rect.top > 120 && rect.bottom < 760;
+        })?.dataset.username || "";
+      });
+      assert(visibleName && visibleName !== "0.a2", `drawer should keep scrolled catalog, saw ${visibleName}`);
+      const fabOpacity = await page.locator("#premiumFab").evaluate((node) => getComputedStyle(node).opacity);
+      assert(Number(fabOpacity) === 0, `crown fab opacity ${fabOpacity}`);
+      await page.click("#drawerShield");
+      await page.waitForFunction(() => !document.body.classList.contains("drawer-open"));
+      const restoredY = await page.evaluate(() => window.scrollY);
+      assert(Math.abs(restoredY - scrolledY) <= 2, `drawer close restored ${restoredY}, expected ${scrolledY}`);
+    }
+
+    if (size.width === 320 || size.width === 390 || size.width === 1280) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.locator("#grid .card").first().click();
+      await page.waitForSelector("#flipOverlay:not([hidden])");
+      const sheet = await page.locator(".checkout-sheet").boundingBox();
+      const overlay = await page.locator("#flipOverlay").boundingBox();
+      assert(sheet, `${size.width} checkout sheet missing`);
+      assert(overlay, `${size.width} checkout overlay missing`);
+      assert(overlay.y >= -2 && overlay.y <= 2, `${size.width} overlay top ${overlay.y}`);
+      assert(overlay.height >= size.height - 2, `${size.width} overlay height ${overlay.height}`);
+      assert(sheet.x >= -2, `${size.width} sheet left ${sheet.x}`);
+      assert(sheet.x + sheet.width <= size.width + 2, `${size.width} sheet right ${sheet.x + sheet.width}`);
+      if (size.width === 1280) {
+        assert(sheet.width <= 460, `desktop sheet width ${sheet.width}`);
+        assert(sheet.y >= 8, `desktop sheet top ${sheet.y}`);
+        assert(sheet.y + Math.min(sheet.height, size.height) <= size.height + 2, `desktop sheet bottom`);
+        const centered = Math.abs((sheet.x + sheet.width / 2) - size.width / 2);
+        assert(centered <= 4, `desktop sheet not centered ${centered}`);
+      } else {
+        assert(sheet.width <= size.width + 1, `${size.width} sheet wider than viewport`);
+        await page.locator("#flipCta").scrollIntoViewIfNeeded();
+        const cta = await page.locator("#flipCta").boundingBox();
+        assert(cta, `${size.width} checkout cta missing`);
+        assert(cta.y >= 0 && cta.y + cta.height <= size.height + 2, `${size.width} checkout cta clipped ${cta.y}`);
+      }
+      await page.locator("#flipClose").click();
+    }
+    await page.close();
+  }
+  await browser.close();
+}
+
+console.log("verify: all checks passed");

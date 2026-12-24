@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0b0d" />
+  <title>Admin panel — Raqamli Mahsulot</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/admin.css" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <div class="page admin-page">
+    <header class="top">
+      <div class="brand">
+        <img src="/instagram.svg" alt="" width="36" height="36" />
+        <div>
+          <h1>Admin panel</h1>
+          <p>Narxlar va e’lonlarni boshqarish</p>
+        </div>
+      </div>
+      <div class="admin-top-actions">
+        <a class="theme-toggle" href="/">Do‘kon</a>
+        <button class="theme-toggle hidden" id="logoutBtn" type="button">Chiqish</button>
+      </div>
+    </header>
+
+    <section class="toolbar" id="loginCard">
+      <h2>Kirish</h2>
+      <p class="muted" id="loginHint">Admin parolini kiriting. Do‘kon sahifasi ochiq qoladi.</p>
+      <form id="loginForm" class="admin-form">
+        <label>Parol <input id="passwordInput" type="password" autocomplete="current-password" /></label>
+        <button class="contact" type="submit">Kirish</button>
+      </form>
+      <p class="error hidden" id="loginError">Parol noto‘g‘ri yoki panel hali sozlanmagan.</p>
+    </section>
+
+    <section class="hidden" id="adminApp">
+      <section class="toolbar">
+        <h2>Yangi username</h2>
+        <p class="muted pin-hint">A–Z tartibida 1-qator #1 do‘konda birinchi chiqadi.</p>
+        <form id="addForm" class="admin-form grid-form">
+          <label>Username <input name="username" required maxlength="30" /></label>
+          <label>Narx <input name="price" required inputmode="decimal" /></label>
+          <label>Eski narx <input name="old_price" inputmode="decimal" /></label>
+          <label>1-qator tartibi (ixtiyoriy) <input name="pin_rank" inputmode="numeric" placeholder="—" /></label>
+          <button class="contact" type="submit">Qo‘shish</button>
+        </form>
+        <p class="form-status hidden" id="addStatus" role="status"></p>
+      </section>
+
+      <details class="toolbar admin-bulk">
+        <summary>Ommaviy narx yangilash</summary>
+        <form id="bulkForm" class="admin-form grid-form">
+          <label>Min narx <input name="min" required inputmode="decimal" /></label>
+          <label>Max narx <input name="max" required inputmode="decimal" /></label>
+          <label>Amal
+            <select name="mode">
+              <option value="add">+$ qo‘shish</option>
+              <option value="subtract">-$ ayirish</option>
+              <option value="percent">% o‘zgartirish</option>
+            </select>
+          </label>
+          <label>Qiymat <input name="amount" required inputmode="decimal" /></label>
+          <button class="more" type="submit">Ko‘rib chiqish</button>
+        </form>
+        <div id="bulkPreview" class="hidden">
+          <p id="bulkPreviewText"></p>
+          <ul id="bulkSample"></ul>
+          <button class="contact" id="bulkConfirm" type="button">Tasdiqlash</button>
+        </div>
+      </details>
+
+      <details class="toolbar admin-bulk admin-pay">
+        <summary>To‘lov rekvizitlari</summary>
+        <div id="payAdminList" class="pay-admin-list"></div>
+      </details>
+
+      <section class="toolbar">
+        <div class="filters">
+          <label class="search grow">Qidiruv <input id="adminSearch" type="search" placeholder="Username..." /></label>
+          <label class="sort">Holat
+            <select id="adminStatus">
+              <option value="">Barchasi</option>
+              <option value="available">Mavjud</option>
+              <option value="sold">Sotilgan</option>
+              <option value="pinned">1-qatordagilar</option>
+            </select>
+          </label>
+        </div>
+        <p class="count" id="adminCount"></p>
+      </section>
+
+      <div class="admin-list" id="adminList"></div>
+      <div class="more-wrap">
+        <button class="more hidden" id="adminMore" type="button">Ko‘proq yuklash</button>
+      </div>
+    </section>
+  </div>
+  <script type="module" src="/admin.js"></script>
+</body>
+</html>

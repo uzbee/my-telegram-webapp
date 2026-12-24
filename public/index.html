@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0b0d" />
+  <title>Raqamli Mahsulot</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/intro.css" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body class="intro-active">
+  <div class="intro" id="intro" aria-hidden="false">
+    <div class="intro-bubbles" aria-hidden="true">
+      <span class="intro-bubble"></span>
+      <span class="intro-bubble"></span>
+      <span class="intro-bubble"></span>
+      <span class="intro-bubble"></span>
+      <span class="intro-bubble"></span>
+    </div>
+    <div class="intro-stage">
+      <div class="intro-card" id="introCard">
+        <div class="intro-card-glow" aria-hidden="true"></div>
+        <svg class="intro-wave" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <path id="introWavePath"></path>
+        </svg>
+        <div class="intro-lockup intro-lockup-light">
+          <span class="intro-logo-wrap">
+            <img class="intro-logo" src="/assets/igusr-logo.png" alt="" />
+          </span>
+          <div class="intro-copy">
+            <p class="intro-name">IGusr</p>
+            <p class="intro-tag">Digital Product</p>
+          </div>
+        </div>
+        <div class="intro-lockup intro-lockup-dark">
+          <span class="intro-logo-wrap">
+            <img class="intro-logo" src="/assets/igusr-logo.png" alt="" />
+          </span>
+          <div class="intro-copy">
+            <p class="intro-name">IGusr</p>
+            <p class="intro-tag">Digital Product</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <button class="intro-skip" id="introSkip" type="button">O‘tkazib yuborish</button>
+  </div>
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <p class="drawer-kicker">IGusr</p>
+    <h2 class="drawer-title">Platformalar</h2>
+    <div class="platform-row" id="platformRow">
+      <button class="platform-btn is-active" type="button" data-platform="instagram" aria-label="Instagram" aria-pressed="true">
+        <img src="/assets/platforms/instagram.jpg" alt="Instagram" />
+      </button>
+      <button class="platform-btn" type="button" data-platform="telegram" aria-label="Telegram" aria-pressed="false">
+        <img src="/assets/platforms/telegram.jpg" alt="Telegram" />
+      </button>
+      <button class="platform-btn" type="button" data-platform="whatsapp" aria-label="WhatsApp" aria-pressed="false">
+        <img src="/assets/platforms/whatsapp.jpg" alt="WhatsApp" />
+      </button>
+      <button class="platform-btn" type="button" data-platform="youtube" aria-label="YouTube" aria-pressed="false">
+        <img src="/assets/platforms/youtube.jpg" alt="YouTube" />
+      </button>
+      <button class="platform-btn" type="button" data-platform="facebook" aria-label="Facebook" aria-pressed="false">
+        <img src="/assets/platforms/facebook.jpg" alt="Facebook" />
+      </button>
+      <button class="platform-btn" type="button" data-platform="tiktok" aria-label="TikTok" aria-pressed="false">
+        <img src="/assets/platforms/tiktok.jpg" alt="TikTok" />
+      </button>
+    </div>
+    <div class="drawer-cats" id="drawerCats">
+      <button class="drawer-cat" type="button" data-cat="3L">3L</button>
+      <button class="drawer-cat is-active" type="button" data-cat="4L">4L</button>
+      <button class="drawer-cat" type="button" data-cat="premium">Premium</button>
+    </div>
+  </aside>
+
+  <div class="app-shell" id="appShell">
+  <div class="page">
+    <header class="top">
+      <button class="menu-btn" id="menuBtn" type="button" aria-label="Menyu" aria-expanded="false" aria-controls="drawer">
+        <span></span><span></span><span></span>
+      </button>
+      <div class="brand">
+        <img src="/instagram.svg" alt="" width="36" height="36" />
+        <div>
+          <h1>Raqamli Mahsulot</h1>
+          <p>Loyihamizga hissa qo‘shayotganingizdan hursandmiz</p>
+        </div>
+      </div>
+      <a class="admin-top-btn hidden" id="adminTopBtn" href="/admin">Admin</a>
+    </header>
+
+    <section class="toolbar" aria-label="Qidiruv va saralash">
+      <label class="search">
+        <span class="sr-only">Username qidirish</span>
+        <input id="searchInput" type="search" placeholder="Username qidirish..." autocomplete="off" />
+      </label>
+
+      <div class="filters">
+        <label class="sort">
+          Saralash
+          <select id="sortSelect">
+            <option value="az" selected>A–Z</option>
+            <option value="za">Z–A</option>
+            <option value="price_asc">Narx ↑</option>
+            <option value="price_desc">Narx ↓</option>
+          </select>
+        </label>
+        <div class="pattern-row" id="patternRow" role="group" aria-label="Username turi">
+          <button class="pattern-btn" type="button" data-pattern="L" aria-label="Faqat harflar" title="Faqat harflar">L</button>
+          <button class="pattern-btn" type="button" data-pattern="N" aria-label="Faqat raqamlar" title="Faqat raqamlar">N</button>
+          <button class="pattern-btn" type="button" data-pattern="M" aria-label="Aralash" title="Aralash">M</button>
+          <button class="pattern-btn" type="button" data-pattern="NL" aria-label="1 harf + 3 raqam" title="1 harf + 3 raqam">NL</button>
+        </div>
+      </div>
+      <div class="toolbar-foot">
+        <p class="count" id="resultCount">Yuklanmoqda...</p>
+        <a class="creator-link" href="https://t.me/nx1w" target="_blank" rel="noopener noreferrer">creator: @Nx1w</a>
+      </div>
+    </section>
+
+    <main id="grid" class="grid" aria-live="polite"></main>
+    <p class="empty hidden" id="emptyState">Hech narsa topilmadi</p>
+    <section class="soon-panel hidden" id="soonPanel">
+      <h2 id="soonTitle">Tez kunda qo‘shiladi</h2>
+      <p id="soonText"></p>
+      <button class="contact" id="soonBack" type="button">Instagram 4L</button>
+      <a class="contact" id="soonContact" href="https://t.me/cabror" target="_blank" rel="noopener">@CAbror</a>
+    </section>
+    <div class="more-wrap">
+      <button class="more hidden" id="loadMore" type="button">Ko‘proq yuklash</button>
+    </div>
+
+    <footer class="foot">
+      <p>Kartochkani bosing — to‘lov usullari ochiladi.</p>
+      <a class="admin-link" href="/admin">Admin</a>
+    </footer>
+  </div>
+
+    <button class="drawer-shield" id="drawerShield" type="button" hidden aria-label="Menyuni yopish"></button>
+  </div>
+
+  <button class="premium-fab crown-fab" id="premiumFab" type="button" aria-label="Premium">
+    <span class="premium-fab-halo" aria-hidden="true"></span>
+    <img src="/premium-crown.svg" alt="" width="28" height="28" />
+  </button>
+
+  <section class="premium-view" id="premiumView" hidden aria-hidden="true">
+    <div class="premium-aurora" aria-hidden="true">
+      <span class="aurora aurora-a"></span>
+      <span class="aurora aurora-b"></span>
+      <span class="aurora aurora-c"></span>
+    </div>
+    <div class="premium-shell">
+      <header class="premium-head">
+        <button class="premium-close" id="premiumClose" type="button" aria-label="Orqaga">←</button>
+        <div class="premium-title">
+          <img src="/premium-crown.svg" alt="" width="28" height="28" />
+          <h2>Premium</h2>
+        </div>
+        <button class="premium-close" id="premiumCloseAlt" type="button" aria-label="Yopish">×</button>
+      </header>
+      <div class="premium-grid" id="premiumGrid">
+        <article class="premium-card" data-username="o222" tabindex="0" role="button">
+          <img src="/premium-crown.svg" alt="" width="42" height="42" />
+          <h3>@o222</h3>
+        </article>
+        <article class="premium-card" data-username="77xx" tabindex="0" role="button">
+          <img src="/premium-crown.svg" alt="" width="42" height="42" />
+          <h3>@77xx</h3>
+        </article>
+        <article class="premium-card" data-username="c77r" tabindex="0" role="button">
+          <img src="/premium-crown.svg" alt="" width="42" height="42" />
+          <h3>@c77r</h3>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <div class="checkout" id="flipOverlay" hidden>
+    <div class="checkout-sheet">
+    <div class="checkout-hero">
+      <div class="checkout-track" id="payCarousel">
+        <article class="pay-slide" data-pay="uzcard"><img src="/pay/uzcard.svg" alt="" /><strong>Uzcard</strong><button class="pay-slide-value" type="button">8600 1234 5678 0001</button></article>
+        <article class="pay-slide" data-pay="humo"><img src="/pay/humo.svg" alt="" /><strong>Humo</strong><button class="pay-slide-value" type="button">9860 2345 6789 0002</button></article>
+        <article class="pay-slide" data-pay="visa"><img src="/pay/visa.svg" alt="" /><strong>Visa</strong><button class="pay-slide-value" type="button">4000 3456 7890 0003</button></article>
+        <article class="pay-slide" data-pay="mastercard"><img src="/pay/mastercard.svg" alt="" /><strong>Mastercard</strong><button class="pay-slide-value" type="button">5500 4567 8901 0004</button></article>
+        <article class="pay-slide" data-pay="btc"><img src="/pay/btc.svg" alt="" /><strong>BTC</strong><button class="pay-slide-value" type="button">bc1qdemo0000000000000000000000demo16</button></article>
+        <article class="pay-slide" data-pay="usdt"><img src="/pay/usdt.svg" alt="" /><strong>USDT</strong><button class="pay-slide-value" type="button">TDemo000000000000000000000000demo16</button></article>
+      </div>
+      <div class="checkout-pills">
+        <span id="pillUser">@</span>
+        <span id="pillMethod">Uzcard</span>
+        <span id="pillPrice"></span>
+        <span>max 1 soat</span>
+      </div>
+    </div>
+    <div class="checkout-dots" id="payDots" aria-hidden="true"></div>
+    <header class="checkout-bar">
+      <button class="checkout-back" id="flipClose" type="button" aria-label="Yopish">‹</button>
+      <h2>To‘lov</h2>
+      <span class="checkout-bar-spacer" aria-hidden="true"></span>
+    </header>
+    <section class="receipt" id="receiptCard">
+      <div class="receipt-row"><span id="receiptUser">@</span><strong id="receiptPrice"></strong></div>
+      <div class="receipt-row"><span>Platforma</span><span id="receiptPlatform">Instagram</span></div>
+      <div class="receipt-row"><span>To‘lov usuli</span><span id="receiptMethod">Uzcard</span></div>
+      <div class="receipt-row">
+        <span>Rekvizit</span>
+        <button class="receipt-copy" id="receiptValue" type="button"></button>
+      </div>
+      <div class="receipt-cut" aria-hidden="true"></div>
+      <div class="receipt-row receipt-total"><span>Jami</span><strong id="receiptTotal"></strong></div>
+    </section>
+    <p class="checkout-warning">To‘lov qilingandan so‘ng adminga screenshot yuboring javobini kuting(max=1 soat).</p>
+    <a class="checkout-cta" id="flipCta" href="https://t.me/cabror" target="_blank" rel="noopener">To‘ladim — @CAbror</a>
+    </div>
+  </div>
+  <div class="copy-toast hidden" id="copyToast" role="status">Nusxa olindi ✓</div>
+
+  <script src="/payments.js"></script>
+  <script src="/store.js"></script>
+  <script src="/intro.js"></script>
+</body>
+</html>
