@@ -1,8 +1,8 @@
-# Username Bozori — Telegram Web App
+# Raqamli Mahsulot — Telegram Web App
 
-Bu loyiha 4 belgili Instagram username’larni ko‘rish va sotuvchi bilan bog‘lanish uchun mobilga mos Telegram Web App. Do‘kon sahifasi ochiq: qidiruv, yetkazib berish filtri va `@cabror` chat havolasi kirishsiz ishlaydi. Ochiq do‘konda narxlar ko‘rsatilmaydi. Narxlarni ko‘rish va o‘zgartirish faqat admin panel orqali, `ADMIN_PASSWORD` bilan himoyalangan.
+Bu loyiha 4 belgili Instagram username’larni ko‘rish va to‘lov usullarini tanlash uchun mobilga mos Telegram Web App. Do‘kon sahifasi ochiq: qidiruv, kartochka orqali demo to‘lov oynasi va `@cabror` chat havolasi kirishsiz ishlaydi. Ochiq do‘konda narxlar ko‘rsatilmaydi. Narxlarni ko‘rish va o‘zgartirish faqat admin panel orqali, `ADMIN_PASSWORD` bilan himoyalangan.
 
-Ma’lumotlar serverda saqlanadi. Admin narxni o‘zgartirsa, yangi qiymat bazada saqlanadi va admin panelda darhol ko‘rinadi. Do‘kon kartochkalari 4 ustunda, qora va oltin mavzuda chiqadi.
+Ma’lumotlar serverda saqlanadi. Admin narxni o‘zgartirsa, yangi qiymat bazada saqlanadi va admin panelda darhol ko‘rinadi. Do‘kon kartochkalari 4 ustunda, qora va oltin mavzuda chiqadi. Premium bo‘limida hozircha `o222`, `77xx` va `c77r` bor. To‘lov rekvizitlari `public/payments.js` ichida, hozircha DEMO qiymatlar.
 
 ## Mahalliy ishga tushirish
 
@@ -86,13 +86,13 @@ Postgres ishlatilsa, `DATABASE_URL` SQLite’dan ustun turadi.
 3. Web App tugmasi uchun:
    - `/mybots` → botingiz → **Bot Settings** → **Menu Button** → **Configure menu button**
    - HTTPS manzilni kiriting, masalan `https://my-telegram-webapp.onrender.com`
-   - Tugma nomini yozing, masalan `Username Bozori`
+   - Tugma nomini yozing, masalan `Raqamli Mahsulot`
 4. Yoki `/newapp` orqali Web App yarating va shu HTTPS URL ni bering.
 5. Botni ochib menyu tugmasini bosing. Ilova Telegram ichida ochiladi.
 
 Faqat `https://` manzil ishlaydi. `http://127.0.0.1:3000` Telegram Web App uchun yaramaydi.
 
-Sotib olish tugmasi `https://t.me/cabror` chatini username bilan ochadi. Ochiq xabarda narx yozilmaydi.
+Kartochka ochilganda to‘lov usuli tanlanadi va `https://t.me/cabror` chati username hamda tanlangan usul bilan ochiladi. Ochiq xabarda narx yozilmaydi. To‘lov rekvizitlari hozircha DEMO.
 
 ## Admin panel
 

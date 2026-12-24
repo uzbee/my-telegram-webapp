@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0b0b0d" />
-  <title>Username Bozori</title>
+  <title>Raqamli Mahsulot</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -18,24 +18,19 @@
       <div class="brand">
         <img src="/instagram.svg" alt="" width="36" height="36" />
         <div>
-          <h1>Username Bozori</h1>
-          <p>4 belgili Instagram username’lar</p>
+          <h1>Raqamli Mahsulot</h1>
+          <p>Loyihamizga hissa qo‘shayotganingizdan hursandmiz</p>
         </div>
       </div>
     </header>
 
-    <section class="toolbar" aria-label="Qidiruv va filtrlar">
+    <section class="toolbar" aria-label="Qidiruv va saralash">
       <label class="search">
         <span class="sr-only">Username qidirish</span>
         <input id="searchInput" type="search" placeholder="Username qidirish..." autocomplete="off" />
       </label>
 
       <div class="filters">
-        <div class="chip-row" id="deliveryChips" role="group" aria-label="Yetkazib berish">
-          <button class="chip active" type="button" data-delivery="">Barchasi</button>
-          <button class="chip" type="button" data-delivery="Instant">Instant</button>
-          <button class="chip" type="button" data-delivery="Manual">Manual</button>
-        </div>
         <label class="sort">
           Saralash
           <select id="sortSelect">
@@ -54,10 +49,84 @@
     </div>
 
     <footer class="foot">
-      <p>Savol bo‘lsa, kartochkadagi tugma orqali sotuvchiga yozing.</p>
+      <p>Kartochkani bosing — to‘lov usullari ochiladi.</p>
       <a class="admin-link" href="/admin">Admin</a>
     </footer>
   </div>
+
+  <button class="premium-fab" id="premiumFab" type="button" aria-label="Premium">
+    <span class="premium-fab-halo" aria-hidden="true"></span>
+    <img src="/premium-crown.svg" alt="" width="28" height="28" />
+  </button>
+
+  <section class="premium-view" id="premiumView" hidden aria-hidden="true">
+    <div class="premium-aurora" aria-hidden="true">
+      <span class="aurora aurora-a"></span>
+      <span class="aurora aurora-b"></span>
+      <span class="aurora aurora-c"></span>
+    </div>
+    <div class="premium-shell">
+      <header class="premium-head">
+        <button class="premium-close" id="premiumClose" type="button" aria-label="Orqaga">←</button>
+        <div class="premium-title">
+          <img src="/premium-crown.svg" alt="" width="28" height="28" />
+          <h2>Premium</h2>
+        </div>
+        <button class="premium-close" id="premiumCloseAlt" type="button" aria-label="Yopish">×</button>
+      </header>
+      <div class="premium-grid" id="premiumGrid">
+        <article class="premium-card" data-username="o222" tabindex="0" role="button">
+          <img src="/premium-crown.svg" alt="" width="42" height="42" />
+          <h3>@o222</h3>
+        </article>
+        <article class="premium-card" data-username="77xx" tabindex="0" role="button">
+          <img src="/premium-crown.svg" alt="" width="42" height="42" />
+          <h3>@77xx</h3>
+        </article>
+        <article class="premium-card" data-username="c77r" tabindex="0" role="button">
+          <img src="/premium-crown.svg" alt="" width="42" height="42" />
+          <h3>@c77r</h3>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <div class="flip-overlay" id="flipOverlay" hidden>
+    <div class="flip-backdrop" id="flipBackdrop"></div>
+    <div class="flip-stage" id="flipStage">
+      <article class="flip-card" id="flipCard">
+        <div class="flip-face flip-front">
+          <img src="/instagram.svg" alt="" width="64" height="64" />
+          <h2 id="flipFrontName">@</h2>
+        </div>
+        <div class="flip-face flip-back">
+          <header class="flip-back-head">
+            <img src="/instagram.svg" alt="" width="36" height="36" />
+            <h2 id="flipBackName">@</h2>
+            <button class="flip-close" id="flipClose" type="button" aria-label="Yopish">×</button>
+          </header>
+          <div class="pay-grid" id="payGrid">
+            <button class="pay-btn" type="button" data-pay="uzcard"><img src="/pay/uzcard.svg" alt="" /><span>Uzcard</span></button>
+            <button class="pay-btn" type="button" data-pay="humo"><img src="/pay/humo.svg" alt="" /><span>Humo</span></button>
+            <button class="pay-btn" type="button" data-pay="visa"><img src="/pay/visa.svg" alt="" /><span>Visa</span></button>
+            <button class="pay-btn" type="button" data-pay="mastercard"><img src="/pay/mastercard.svg" alt="" /><span>Mastercard</span></button>
+            <button class="pay-btn" type="button" data-pay="btc"><img src="/pay/btc.svg" alt="" /><span>BTC</span></button>
+            <button class="pay-btn" type="button" data-pay="usdt"><img src="/pay/usdt.svg" alt="" /><span>USDT</span></button>
+          </div>
+          <div class="pay-details hidden" id="payDetails">
+            <span class="demo-badge">DEMO — namunaviy</span>
+            <p class="pay-value" id="payValue"></p>
+            <p class="pay-note" id="payNote"></p>
+            <button class="copy-btn" id="copyBtn" type="button">Nusxa olish</button>
+          </div>
+          <p class="pay-warning">To‘lov qilingandan so‘ng adminga screenshot yuboring javobini kuting (max=1 soat).</p>
+          <a class="contact flip-cta" id="flipCta" href="https://t.me/cabror" target="_blank" rel="noopener">Adminga screenshot yuborish (@cabror)</a>
+        </div>
+      </article>
+    </div>
+  </div>
+
+  <script src="/payments.js"></script>
   <script src="/store.js"></script>
 </body>
 </html>

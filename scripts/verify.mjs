@@ -32,7 +32,13 @@ const all = await json("/api/usernames?limit=60&offset=0&sort=az");
 assert(all.res.ok, "list failed");
 assert(all.data.total === 4648, `storefront total ${all.data.total}`);
 assert(all.data.items.length === 48 || all.data.items.length === 60, "page size");
-all.data.items.forEach((item, index) => assertNoPriceFields(item, `list item ${index}`));
+all.data.items.forEach((item, index) => {
+  assertNoPriceFields(item, `list item ${index}`);
+  assert(
+    Object.keys(item).sort().join(",") === "delivery,id,username",
+    `public item keys ${Object.keys(item).join(",")}`,
+  );
+});
 
 const search = await json("/api/usernames?q=3q0s");
 assert(search.data.items.some((item) => item.username === "3q0s"), "search 3q0s");
@@ -52,6 +58,13 @@ range.data.items.forEach((item, index) => assertNoPriceFields(item, `range item 
 
 const instant = await json("/api/usernames?delivery=Instant&limit=20");
 assert(instant.data.items.every((item) => item.delivery === "Instant"), "instant filter");
+instant.data.items.forEach((item, index) => {
+  assertNoPriceFields(item, `instant item ${index}`);
+  assert(
+    Object.keys(item).sort().join(",") === "delivery,id,username",
+    `public instant keys ${Object.keys(item).join(",")}`,
+  );
+});
 
 const az = await json("/api/usernames?sort=az&limit=5");
 const cheap = await json("/api/usernames?sort=price_asc&limit=5");
@@ -72,11 +85,31 @@ assert(!storefront.body.includes("Eng arzon"), "storefront still has price sort"
 assert(!storefront.body.includes("priceChips"), "storefront still has price chips");
 assert(!storefront.body.includes("themeToggle"), "storefront still has theme toggle");
 assert(storefront.body.includes("A–Z"), "storefront missing A-Z sort");
+assert(storefront.body.includes("Raqamli Mahsulot"), "storefront missing new brand");
+assert(storefront.body.includes("hursandmiz"), "storefront missing new subtitle");
+assert(!storefront.body.includes("Username Bozori"), "storefront still uses old brand");
+assert(!storefront.body.includes("deliveryChips"), "storefront still has delivery chips");
+assert(!storefront.body.includes("Instant"), "storefront still shows Instant");
+assert(!storefront.body.includes("Manual"), "storefront still shows Manual");
+assert(storefront.body.includes("Uzcard"), "storefront missing Uzcard");
+assert(storefront.body.includes("Humo"), "storefront missing Humo");
+assert(storefront.body.includes("Visa"), "storefront missing Visa");
+assert(storefront.body.includes("Mastercard"), "storefront missing Mastercard");
+assert(storefront.body.includes("BTC"), "storefront missing BTC");
+assert(storefront.body.includes("USDT"), "storefront missing USDT");
+assert(storefront.body.includes("max=1 soat"), "storefront missing payment warning");
+assert(storefront.body.includes("o222"), "storefront missing premium o222");
+assert(storefront.body.includes("77xx"), "storefront missing premium 77xx");
+assert(storefront.body.includes("c77r"), "storefront missing premium c77r");
 
 const storeJs = await text("/store.js");
 assert(!storeJs.body.includes("price_display"), "store.js still reads price_display");
-assert(storeJs.body.includes("username haqida ma'lumot olmoqchi edim."), "contact text missing");
+assert(storeJs.body.includes("Screenshot yuboraman."), "contact text missing");
 assert(!storeJs.body.includes("(${price})"), "contact text still includes price");
+
+const paymentsJs = await text("/payments.js");
+assert(paymentsJs.body.includes("8600 1234 5678 0001"), "demo uzcard missing");
+assert(paymentsJs.body.includes("DEMO"), "payments config missing DEMO notes");
 
 const styles = await text("/styles.css");
 assert(styles.body.includes("repeat(4, minmax(0, 1fr))"), "storefront grid is not 4 columns");
