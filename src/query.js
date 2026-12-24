@@ -1,4 +1,4 @@
-import { oldPriceTextExpr, priceExpr, priceTextExpr, sql } from "./db.js";
+import { dialect, oldPriceTextExpr, priceExpr, priceTextExpr, sql } from "./db.js";
 import { decimalFromUnknown } from "./money.js";
 
 const PINNED_FIRST = `case when pin_rank is null or pin_rank <= 0 then 1 else 0 end asc,
@@ -20,6 +20,7 @@ export function parseListParams(query, includeSold) {
   const publicRequest = !includeSold;
   const status = String(query.status ?? "");
   const pinned = String(query.pinned ?? "") === "1" || status === "pinned";
+  const lenRaw = String(query.len ?? "");
   return {
     q: String(query.q ?? "").trim().slice(0, 32),
     min: publicRequest ? "" : String(query.min ?? ""),
@@ -30,6 +31,7 @@ export function parseListParams(query, includeSold) {
       : requestedSort,
     status: pinned ? "" : status,
     pinned,
+    len: lenRaw === "3" || lenRaw === "4" ? Number(lenRaw) : 0,
     offset: Number.isFinite(offsetRaw) ? Math.max(0, Math.floor(offsetRaw)) : 0,
     limit: Number.isFinite(limitRaw) ? Math.min(60, Math.max(1, Math.floor(limitRaw))) : 48,
     includeSold,
@@ -49,6 +51,13 @@ export async function listUsernames(params) {
 
   if (params.pinned) {
     where.push("pin_rank is not null and pin_rank > 0");
+  }
+
+  const lengthExpr = dialect === "postgres" ? "char_length(username_key)" : "length(username_key)";
+  if (params.len === 3) {
+    where.push(`${lengthExpr} = 3`);
+  } else if (params.len === 4) {
+    where.push(`${lengthExpr} <> 3`);
   }
 
   if (params.q) {

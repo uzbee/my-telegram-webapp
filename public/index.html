@@ -50,8 +50,42 @@
     </div>
     <button class="intro-skip" id="introSkip" type="button">O‘tkazib yuborish</button>
   </div>
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <p class="drawer-kicker">IGusr</p>
+    <h2 class="drawer-title">Platformalar</h2>
+    <div class="platform-row" id="platformRow">
+      <button class="platform-btn is-active" type="button" data-platform="instagram" aria-label="Instagram" aria-pressed="true">
+        <img src="/assets/platforms/instagram.jpg" alt="Instagram" />
+      </button>
+      <button class="platform-btn" type="button" data-platform="telegram" aria-label="Telegram" aria-pressed="false">
+        <img src="/assets/platforms/telegram.jpg" alt="Telegram" />
+      </button>
+      <button class="platform-btn" type="button" data-platform="whatsapp" aria-label="WhatsApp" aria-pressed="false">
+        <img src="/assets/platforms/whatsapp.jpg" alt="WhatsApp" />
+      </button>
+      <button class="platform-btn" type="button" data-platform="youtube" aria-label="YouTube" aria-pressed="false">
+        <img src="/assets/platforms/youtube.jpg" alt="YouTube" />
+      </button>
+      <button class="platform-btn" type="button" data-platform="facebook" aria-label="Facebook" aria-pressed="false">
+        <img src="/assets/platforms/facebook.jpg" alt="Facebook" />
+      </button>
+      <button class="platform-btn" type="button" data-platform="tiktok" aria-label="TikTok" aria-pressed="false">
+        <img src="/assets/platforms/tiktok.jpg" alt="TikTok" />
+      </button>
+    </div>
+    <div class="drawer-cats" id="drawerCats">
+      <button class="drawer-cat" type="button" data-cat="3L">3L</button>
+      <button class="drawer-cat is-active" type="button" data-cat="4L">4L</button>
+      <button class="drawer-cat" type="button" data-cat="premium">Premium</button>
+    </div>
+  </aside>
+
+  <div class="app-shell" id="appShell">
   <div class="page">
     <header class="top">
+      <button class="menu-btn" id="menuBtn" type="button" aria-label="Menyu" aria-expanded="false" aria-controls="drawer">
+        <span></span><span></span><span></span>
+      </button>
       <div class="brand">
         <img src="/instagram.svg" alt="" width="36" height="36" />
         <div>
@@ -84,6 +118,12 @@
 
     <main id="grid" class="grid" aria-live="polite"></main>
     <p class="empty hidden" id="emptyState">Hech narsa topilmadi</p>
+    <section class="soon-panel hidden" id="soonPanel">
+      <h2 id="soonTitle">Tez kunda qo‘shiladi</h2>
+      <p id="soonText"></p>
+      <button class="contact" id="soonBack" type="button">Instagram 4L</button>
+      <a class="contact" id="soonContact" href="https://t.me/cabror" target="_blank" rel="noopener">@CAbror</a>
+    </section>
     <div class="more-wrap">
       <button class="more hidden" id="loadMore" type="button">Ko‘proq yuklash</button>
     </div>
@@ -168,6 +208,9 @@
         </div>
       </article>
     </div>
+  </div>
+
+    <button class="drawer-shield" id="drawerShield" type="button" hidden aria-label="Menyuni yopish"></button>
   </div>
 
   <script src="/payments.js"></script>

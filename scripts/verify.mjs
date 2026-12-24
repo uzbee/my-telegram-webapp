@@ -138,6 +138,10 @@ assert(storefront.body.includes('id="introWavePath"'), "storefront intro missing
 assert(storefront.body.includes("/assets/igusr-logo.png"), "storefront missing intro logo");
 assert(storefront.body.includes("O‘tkazib yuborish"), "storefront missing skip button");
 assert(storefront.body.includes('id="adminTopBtn"'), "storefront missing owner admin button");
+assert(storefront.body.includes('id="menuBtn"'), "storefront missing menu button");
+assert(storefront.body.includes('data-platform="telegram"'), "storefront missing telegram platform");
+assert(storefront.body.includes("/assets/platforms/telegram.jpg"), "telegram logo missing");
+assert(storefront.body.includes('data-cat="3L"'), "storefront missing 3L category");
 assert(storefront.body.includes('class="admin-top-btn hidden"'), "owner admin button should start hidden");
 assert(storefront.body.includes('class="admin-link" href="/admin"'), "footer admin link missing");
 

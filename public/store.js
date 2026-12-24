@@ -10,7 +10,34 @@ const state = {
   offset: 0,
   total: 0,
   loading: false,
+  len: 4,
+  platform: "instagram",
+  category: "4L",
+  view: "catalog",
 };
+
+const PLATFORM_LABELS = {
+  instagram: "Instagram",
+  telegram: "Telegram",
+  whatsapp: "WhatsApp",
+  youtube: "YouTube",
+  facebook: "Facebook",
+  tiktok: "TikTok",
+};
+
+const menuBtn = document.getElementById("menuBtn");
+const drawer = document.getElementById("drawer");
+const appShell = document.getElementById("appShell");
+const drawerShield = document.getElementById("drawerShield");
+const soonPanel = document.getElementById("soonPanel");
+const soonTitle = document.getElementById("soonTitle");
+const soonText = document.getElementById("soonText");
+const catalogBits = [
+  document.querySelector(".toolbar"),
+  document.getElementById("grid"),
+  document.getElementById("loadMore")?.closest(".more-wrap"),
+  document.querySelector(".foot"),
+];
 
 const grid = document.getElementById("grid");
 const countEl = document.getElementById("resultCount");
@@ -124,8 +151,59 @@ function queryString(offset) {
     sort: state.sort,
     offset: String(offset),
     limit: String(PAGE_SIZE),
+    len: String(state.len),
   });
   return params.toString();
+}
+
+function setCatalogVisible(visible) {
+  catalogBits.forEach((node) => node?.classList.toggle("hidden", !visible));
+  if (!visible) emptyEl.classList.add("hidden");
+}
+
+function showSoon(title, text) {
+  state.view = "soon";
+  setCatalogVisible(false);
+  soonPanel.classList.remove("hidden");
+  soonTitle.textContent = title;
+  soonText.textContent = text;
+}
+
+function showCatalog() {
+  state.view = "catalog";
+  soonPanel.classList.add("hidden");
+  setCatalogVisible(true);
+}
+
+function syncDrawerActive() {
+  document.querySelectorAll(".platform-btn").forEach((btn) => {
+    const active = btn.dataset.platform === state.platform;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+  document.querySelectorAll(".drawer-cat").forEach((btn) => {
+    btn.classList.toggle("is-active", state.platform === "instagram" && btn.dataset.cat === state.category);
+  });
+}
+
+function openDrawer() {
+  if (document.body.classList.contains("drawer-open")) return;
+  appShell.classList.add("is-animating");
+  document.body.classList.add("drawer-open");
+  drawer.setAttribute("aria-hidden", "false");
+  menuBtn.setAttribute("aria-expanded", "true");
+  drawerShield.hidden = false;
+  window.setTimeout(() => appShell.classList.remove("is-animating"), reduceMotion ? 0 : 380);
+}
+
+function closeDrawer() {
+  if (!document.body.classList.contains("drawer-open")) return;
+  appShell.classList.add("is-animating");
+  document.body.classList.remove("drawer-open");
+  drawer.setAttribute("aria-hidden", "true");
+  menuBtn.setAttribute("aria-expanded", "false");
+  drawerShield.hidden = true;
+  window.setTimeout(() => appShell.classList.remove("is-animating"), reduceMotion ? 0 : 380);
 }
 
 async function load({ reset }) {
@@ -143,7 +221,13 @@ async function load({ reset }) {
     grid.insertAdjacentHTML("beforeend", data.items.map(cardHtml).join(""));
     state.offset += data.items.length;
     countEl.textContent = formatCount(state.total);
-    emptyEl.classList.toggle("hidden", state.total !== 0);
+    if (state.len === 3 && state.total === 0 && !state.q) {
+      emptyEl.textContent = "3L usernamelar tez kunda qo‘shiladi. @CAbror ga yozing.";
+      emptyEl.classList.remove("hidden");
+    } else {
+      emptyEl.textContent = "Hech narsa topilmadi";
+      emptyEl.classList.toggle("hidden", state.total !== 0);
+    }
     loadMoreBtn.classList.toggle("hidden", state.offset >= state.total);
   } catch {
     countEl.textContent = "Yuklashda xatolik yuz berdi";
@@ -481,6 +565,8 @@ function closeFlip() {
 }
 
 function openPremium() {
+  state.category = "premium";
+  syncDrawerActive();
   const rect = premiumFab.getBoundingClientRect();
   premiumView.style.setProperty("--px", `${rect.left + rect.width / 2}px`);
   premiumView.style.setProperty("--py", `${rect.top + rect.height / 2}px`);
@@ -493,6 +579,10 @@ function openPremium() {
 
 function closePremium() {
   premiumView.classList.remove("is-open");
+  if (state.category === "premium") {
+    state.category = state.len === 3 ? "3L" : "4L";
+    syncDrawerActive();
+  }
   const done = () => {
     premiumView.hidden = true;
     premiumView.setAttribute("aria-hidden", "true");
@@ -581,6 +671,67 @@ window.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if (!flipOverlay.hidden) closeFlip();
   else if (!premiumView.hidden) closePremium();
+  else if (document.body.classList.contains("drawer-open")) closeDrawer();
+});
+
+menuBtn.addEventListener("click", () => {
+  if (document.body.classList.contains("drawer-open")) closeDrawer();
+  else openDrawer();
+});
+
+drawerShield.addEventListener("click", closeDrawer);
+let shieldStartX = 0;
+drawerShield.addEventListener("pointerdown", (event) => {
+  shieldStartX = event.clientX;
+});
+drawerShield.addEventListener("pointerup", (event) => {
+  if (shieldStartX - event.clientX > 36) closeDrawer();
+});
+
+document.getElementById("platformRow").addEventListener("click", (event) => {
+  const btn = event.target.closest(".platform-btn");
+  if (!btn) return;
+  const platform = btn.dataset.platform;
+  state.platform = platform;
+  syncDrawerActive();
+  closeDrawer();
+  if (platform === "instagram") {
+    state.category = state.len === 3 ? "3L" : "4L";
+    showCatalog();
+    load({ reset: true });
+    return;
+  }
+  showSoon(
+    `${PLATFORM_LABELS[platform]} usernamelari tez kunda qo‘shiladi`,
+    "Hozircha faqat Instagram katalogi ochiq. Savol bo‘lsa @CAbror ga yozing.",
+  );
+});
+
+document.getElementById("drawerCats").addEventListener("click", (event) => {
+  const btn = event.target.closest(".drawer-cat");
+  if (!btn) return;
+  const cat = btn.dataset.cat;
+  state.platform = "instagram";
+  state.category = cat;
+  syncDrawerActive();
+  closeDrawer();
+  if (cat === "premium") {
+    showCatalog();
+    openPremium();
+    return;
+  }
+  state.len = cat === "3L" ? 3 : 4;
+  showCatalog();
+  load({ reset: true });
+});
+
+document.getElementById("soonBack").addEventListener("click", () => {
+  state.platform = "instagram";
+  state.category = "4L";
+  state.len = 4;
+  syncDrawerActive();
+  showCatalog();
+  load({ reset: true });
 });
 
 renderPremiumCards();
@@ -588,5 +739,6 @@ bindMagnify(grid);
 bindMagnify(premiumGrid);
 applyTelegram();
 revealOwnerAdminButton();
+syncDrawerActive();
 loadPayments();
 load({ reset: true });
