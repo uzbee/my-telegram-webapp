@@ -112,8 +112,17 @@
             <option value="price_desc">Narx ↓</option>
           </select>
         </label>
+        <div class="pattern-row" id="patternRow" role="group" aria-label="Username turi">
+          <button class="pattern-btn" type="button" data-pattern="L" aria-label="Faqat harflar" title="Faqat harflar">L</button>
+          <button class="pattern-btn" type="button" data-pattern="N" aria-label="Faqat raqamlar" title="Faqat raqamlar">N</button>
+          <button class="pattern-btn" type="button" data-pattern="M" aria-label="Aralash" title="Aralash">M</button>
+          <button class="pattern-btn" type="button" data-pattern="NL" aria-label="1 harf + 3 raqam" title="1 harf + 3 raqam">NL</button>
+        </div>
       </div>
-      <p class="count" id="resultCount">Yuklanmoqda...</p>
+      <div class="toolbar-foot">
+        <p class="count" id="resultCount">Yuklanmoqda...</p>
+        <a class="creator-link" href="https://t.me/nx1w" target="_blank" rel="noopener noreferrer">creator: @Nx1w</a>
+      </div>
     </section>
 
     <main id="grid" class="grid" aria-live="polite"></main>
@@ -137,7 +146,7 @@
     <button class="drawer-shield" id="drawerShield" type="button" hidden aria-label="Menyuni yopish"></button>
   </div>
 
-  <button class="premium-fab" id="premiumFab" type="button" aria-label="Premium">
+  <button class="premium-fab crown-fab" id="premiumFab" type="button" aria-label="Premium">
     <span class="premium-fab-halo" aria-hidden="true"></span>
     <img src="/premium-crown.svg" alt="" width="28" height="28" />
   </button>
@@ -175,6 +184,7 @@
   </section>
 
   <div class="checkout" id="flipOverlay" hidden>
+    <div class="checkout-sheet">
     <div class="checkout-hero">
       <div class="checkout-track" id="payCarousel">
         <article class="pay-slide" data-pay="uzcard"><img src="/pay/uzcard.svg" alt="" /><strong>Uzcard</strong><button class="pay-slide-value" type="button">8600 1234 5678 0001</button></article>
@@ -210,6 +220,7 @@
     </section>
     <p class="checkout-warning">To‘lov qilingandan so‘ng adminga screenshot yuboring javobini kuting(max=1 soat).</p>
     <a class="checkout-cta" id="flipCta" href="https://t.me/cabror" target="_blank" rel="noopener">To‘ladim — @CAbror</a>
+    </div>
   </div>
   <div class="copy-toast hidden" id="copyToast" role="status">Nusxa olindi ✓</div>
 

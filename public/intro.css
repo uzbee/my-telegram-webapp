@@ -162,6 +162,14 @@ body.intro-active {
   font-size: 0.75rem;
   cursor: pointer;
 }
+@media (max-width: 390px) {
+  .intro-lockup-light { max-width: 58%; }
+  .intro-lockup { gap: 8px; }
+  .intro-logo-wrap { width: 46px; height: 46px; }
+  .intro-logo { width: 40px; height: 40px; }
+  .intro-name { font-size: 1.15rem; }
+  .intro-tag { font-size: 0.58rem; letter-spacing: 0.06em; }
+}
 @media (min-width: 720px) {
   .intro-card { border-radius: 32px; }
   .intro-lockup { gap: 16px; }

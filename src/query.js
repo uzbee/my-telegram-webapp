@@ -13,6 +13,29 @@ const SORTS = {
 
 const PUBLIC_SORTS = new Set(["az", "za", "price_asc", "price_desc"]);
 
+function patternClause(pattern) {
+  const lengthExpr = dialect === "postgres" ? "char_length(username_key)" : "length(username_key)";
+  if (dialect === "postgres") {
+    if (pattern === "L") return "username_key ~ '^[a-z]+$'";
+    if (pattern === "N") return "username_key ~ '^[0-9]+$'";
+    if (pattern === "NL") {
+      return "username_key ~ '^[a-z0-9]{4}$' and char_length(regexp_replace(username_key, '[^a-z]', '', 'g')) = 1 and char_length(regexp_replace(username_key, '[^0-9]', '', 'g')) = 3";
+    }
+    return "username_key !~ '^[a-z]+$' and username_key !~ '^[0-9]+$'";
+  }
+  if (pattern === "L") return "username_key not glob '*[^a-z]*'";
+  if (pattern === "N") return "username_key not glob '*[^0-9]*'";
+  if (pattern === "NL") {
+    return `${lengthExpr} = 4 and username_key not glob '*[^a-z0-9]*' and (
+      (substr(username_key, 1, 1) glob '[a-z]') +
+      (substr(username_key, 2, 1) glob '[a-z]') +
+      (substr(username_key, 3, 1) glob '[a-z]') +
+      (substr(username_key, 4, 1) glob '[a-z]')
+    ) = 1`;
+  }
+  return "username_key glob '*[^a-z]*' and username_key glob '*[^0-9]*'";
+}
+
 export function parseListParams(query, includeSold) {
   const limitRaw = Number(query.limit ?? 48);
   const offsetRaw = Number(query.offset ?? 0);
@@ -21,6 +44,7 @@ export function parseListParams(query, includeSold) {
   const status = String(query.status ?? "");
   const pinned = String(query.pinned ?? "") === "1" || status === "pinned";
   const lenRaw = String(query.len ?? "");
+  const patternRaw = String(query.pattern ?? "").toUpperCase();
   return {
     q: String(query.q ?? "").trim().slice(0, 32),
     min: publicRequest ? "" : String(query.min ?? ""),
@@ -32,6 +56,7 @@ export function parseListParams(query, includeSold) {
     status: pinned ? "" : status,
     pinned,
     len: lenRaw === "3" || lenRaw === "4" ? Number(lenRaw) : 0,
+    pattern: ["L", "N", "M", "NL"].includes(patternRaw) ? patternRaw : "",
     offset: Number.isFinite(offsetRaw) ? Math.max(0, Math.floor(offsetRaw)) : 0,
     limit: Number.isFinite(limitRaw) ? Math.min(60, Math.max(1, Math.floor(limitRaw))) : 48,
     includeSold,
@@ -58,6 +83,10 @@ export async function listUsernames(params) {
     where.push(`${lengthExpr} = 3`);
   } else if (params.len === 4) {
     where.push(`${lengthExpr} <> 3`);
+  }
+
+  if (params.pattern) {
+    where.push(patternClause(params.pattern));
   }
 
   if (params.q) {

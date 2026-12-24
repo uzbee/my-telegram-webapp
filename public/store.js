@@ -14,7 +14,9 @@ const state = {
   platform: "instagram",
   category: "4L",
   view: "catalog",
+  pattern: "",
 };
+let drawerScrollY = 0;
 
 const PLATFORM_LABELS = {
   instagram: "Instagram",
@@ -147,7 +149,16 @@ function queryString(offset) {
     limit: String(PAGE_SIZE),
     len: String(state.len),
   });
+  if (state.pattern) params.set("pattern", state.pattern);
   return params.toString();
+}
+
+function syncPatternButtons() {
+  document.querySelectorAll(".pattern-btn").forEach((btn) => {
+    const active = btn.dataset.pattern === state.pattern;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
 }
 
 function setCatalogVisible(visible) {
@@ -182,11 +193,19 @@ function syncDrawerActive() {
 
 function openDrawer() {
   if (document.body.classList.contains("drawer-open")) return;
+  drawerScrollY = window.scrollY;
+  appShell.style.top = "0px";
   appShell.classList.add("is-animating");
   document.body.classList.add("drawer-open");
   drawer.setAttribute("aria-hidden", "false");
   menuBtn.setAttribute("aria-expanded", "true");
   drawerShield.hidden = false;
+  const restoreShellScroll = () => {
+    appShell.scrollTop = drawerScrollY;
+  };
+  restoreShellScroll();
+  requestAnimationFrame(restoreShellScroll);
+  window.setTimeout(restoreShellScroll, 0);
   window.setTimeout(() => appShell.classList.remove("is-animating"), reduceMotion ? 0 : 380);
 }
 
@@ -197,6 +216,9 @@ function closeDrawer() {
   drawer.setAttribute("aria-hidden", "true");
   menuBtn.setAttribute("aria-expanded", "false");
   drawerShield.hidden = true;
+  appShell.style.top = "";
+  appShell.scrollTop = 0;
+  window.scrollTo(0, drawerScrollY);
   window.setTimeout(() => appShell.classList.remove("is-animating"), reduceMotion ? 0 : 380);
 }
 
@@ -633,6 +655,13 @@ sortSelect.addEventListener("change", () => {
   state.sort = sortSelect.value;
   load({ reset: true });
 });
+document.getElementById("patternRow")?.addEventListener("click", (event) => {
+  const btn = event.target.closest(".pattern-btn");
+  if (!btn) return;
+  state.pattern = state.pattern === btn.dataset.pattern ? "" : btn.dataset.pattern;
+  syncPatternButtons();
+  load({ reset: true });
+});
 loadMoreBtn.addEventListener("click", () => load({ reset: false }));
 
 window.addEventListener("scroll", () => {
@@ -744,5 +773,6 @@ bindMagnify(premiumGrid);
 applyTelegram();
 revealOwnerAdminButton();
 syncDrawerActive();
+syncPatternButtons();
 loadPayments();
 load({ reset: true });

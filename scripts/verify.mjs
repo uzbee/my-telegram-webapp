@@ -145,6 +145,12 @@ assert(storefront.body.includes("/assets/platforms/telegram.jpg"), "telegram log
 assert(storefront.body.includes('data-cat="3L"'), "storefront missing 3L category");
 assert(storefront.body.includes('class="admin-top-btn hidden"'), "owner admin button should start hidden");
 assert(storefront.body.includes('class="admin-link" href="/admin"'), "footer admin link missing");
+assert(storefront.body.includes('data-pattern="L"'), "storefront missing L pattern filter");
+assert(storefront.body.includes('data-pattern="N"'), "storefront missing N pattern filter");
+assert(storefront.body.includes('data-pattern="M"'), "storefront missing M pattern filter");
+assert(storefront.body.includes('data-pattern="NL"'), "storefront missing NL pattern filter");
+assert(storefront.body.includes('href="https://t.me/nx1w"'), "storefront missing creator link");
+assert(storefront.body.includes("creator: @Nx1w"), "storefront missing creator label");
 
 const adminPage = await text("/admin");
 assert(adminPage.res.ok, "admin html failed");
@@ -689,6 +695,138 @@ assert(deleted.ok, "cleanup created username failed");
   await page.click("#menuBtn");
   await page.waitForFunction(() => document.body.classList.contains("drawer-open"));
   assert(await page.locator(".platform-btn").count() === 6, "drawer should show 6 platforms");
+  await browser.close();
+}
+
+{
+  const counts = {};
+  for (const pattern of ["L", "N", "M", "NL"]) {
+    const pageData = await json(`/api/usernames?pattern=${pattern}&limit=1`);
+    assert(pageData.res.ok, `pattern ${pattern} failed`);
+    counts[pattern] = pageData.data.total;
+  }
+  console.log(`pattern counts: L=${counts.L} N=${counts.N} M=${counts.M} NL=${counts.NL}`);
+  const expected = { L: 0, N: 0, M: 0, NL: 0 };
+  for (const item of catalog.items) {
+    const clean = String(item.username || "").replace(/^@/, "").toLowerCase();
+    const letters = /^[a-z]+$/.test(clean);
+    const digits = /^[0-9]+$/.test(clean);
+    if (letters) expected.L += 1;
+    if (digits) expected.N += 1;
+    if (!letters && !digits) expected.M += 1;
+    if (/^[a-z0-9]{4}$/.test(clean) && (clean.match(/[a-z]/g) || []).length === 1 && (clean.match(/[0-9]/g) || []).length === 3) {
+      expected.NL += 1;
+    }
+  }
+  for (const pattern of ["L", "N", "M", "NL"]) {
+    assert(counts[pattern] === expected[pattern], `pattern ${pattern} total ${counts[pattern]} expected ${expected[pattern]}`);
+  }
+  const nlFour = await json("/api/usernames?pattern=NL&len=4&limit=1");
+  assert(nlFour.data.total === counts.NL, `NL + 4L total ${nlFour.data.total}`);
+
+  const browser = await chromium.launch({ headless: true });
+  for (const size of [
+    { width: 320, height: 568 },
+    { width: 390, height: 844 },
+    { width: 768, height: 1024 },
+    { width: 1280, height: 800 },
+  ]) {
+    const page = await browser.newPage({ viewport: size });
+    await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+    await page.click("#introSkip");
+    await page.waitForFunction(() => document.getElementById("intro")?.hidden);
+    await page.waitForSelector("#grid .card");
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    assert(overflow.scrollWidth <= overflow.innerWidth, `${size.width} overflow ${overflow.scrollWidth}`);
+
+    if (size.width === 390) {
+      const creator = page.locator(".creator-link");
+      assert(await creator.isVisible(), "creator link hidden");
+      assert(await creator.getAttribute("href") === "https://t.me/nx1w", "creator href");
+      assert((await creator.textContent())?.includes("creator: @Nx1w"), "creator text");
+
+      const allCount = await page.locator("#resultCount").textContent();
+      for (const pattern of ["L", "N", "M", "NL"]) {
+        await page.click(`.pattern-btn[data-pattern="${pattern}"]`);
+        await page.waitForFunction((expected) => {
+          const text = document.getElementById("resultCount")?.textContent || "";
+          const digits = String(expected).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+          return text.includes(digits) && text.includes("ta username") && !text.includes("Yuklanmoqda");
+        }, counts[pattern]);
+        const shown = await page.locator("#resultCount").textContent();
+        const digits = String(counts[pattern]).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+        assert(shown?.includes(digits), `${pattern} count ${shown} expected ${digits}`);
+        await page.click(`.pattern-btn[data-pattern="${pattern}"]`);
+        await page.waitForFunction(() => (document.getElementById("resultCount")?.textContent || "").includes("4 648"));
+      }
+      assert(allCount?.includes("4 648"), "default count");
+
+      for (let i = 0; i < 8; i += 1) {
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        await page.waitForTimeout(200);
+        if ((await page.evaluate(() => window.scrollY)) >= 1200) break;
+      }
+      await page.evaluate(() => window.scrollTo(0, Math.max(1200, window.scrollY)));
+      const scrolledY = await page.evaluate(() => window.scrollY);
+      assert(scrolledY >= 1200, "drawer scroll setup");
+      await page.evaluate(() => document.getElementById("menuBtn").click());
+      await page.waitForFunction(() => document.body.classList.contains("drawer-open"));
+      await page.waitForTimeout(400);
+      const drawerBox = await page.locator("#appShell").boundingBox();
+      assert(drawerBox, "drawer shell missing");
+      assert(drawerBox.y > 40 && drawerBox.y < 160, `drawer shell top ${drawerBox.y}`);
+      assert(drawerBox.y + drawerBox.height <= 846, `drawer shell bottom ${drawerBox.y + drawerBox.height}`);
+      assert(drawerBox.height < 800, `drawer shell should be scaled, height ${drawerBox.height}`);
+      const shellScroll = await page.evaluate(() => document.getElementById("appShell").scrollTop);
+      assert(shellScroll >= 1100, `drawer shell lost scroll snapshot ${shellScroll}`);
+      const visibleName = await page.evaluate(() => {
+        const cards = [...document.querySelectorAll("#grid .card")];
+        return cards.find((card) => {
+          const rect = card.getBoundingClientRect();
+          return rect.top > 120 && rect.bottom < 760;
+        })?.dataset.username || "";
+      });
+      assert(visibleName && visibleName !== "0.a2", `drawer should keep scrolled catalog, saw ${visibleName}`);
+      const fabOpacity = await page.locator("#premiumFab").evaluate((node) => getComputedStyle(node).opacity);
+      assert(Number(fabOpacity) === 0, `crown fab opacity ${fabOpacity}`);
+      await page.click("#drawerShield");
+      await page.waitForFunction(() => !document.body.classList.contains("drawer-open"));
+      const restoredY = await page.evaluate(() => window.scrollY);
+      assert(Math.abs(restoredY - scrolledY) <= 2, `drawer close restored ${restoredY}, expected ${scrolledY}`);
+    }
+
+    if (size.width === 320 || size.width === 390 || size.width === 1280) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.locator("#grid .card").first().click();
+      await page.waitForSelector("#flipOverlay:not([hidden])");
+      const sheet = await page.locator(".checkout-sheet").boundingBox();
+      const overlay = await page.locator("#flipOverlay").boundingBox();
+      assert(sheet, `${size.width} checkout sheet missing`);
+      assert(overlay, `${size.width} checkout overlay missing`);
+      assert(overlay.y >= -2 && overlay.y <= 2, `${size.width} overlay top ${overlay.y}`);
+      assert(overlay.height >= size.height - 2, `${size.width} overlay height ${overlay.height}`);
+      assert(sheet.x >= -2, `${size.width} sheet left ${sheet.x}`);
+      assert(sheet.x + sheet.width <= size.width + 2, `${size.width} sheet right ${sheet.x + sheet.width}`);
+      if (size.width === 1280) {
+        assert(sheet.width <= 460, `desktop sheet width ${sheet.width}`);
+        assert(sheet.y >= 8, `desktop sheet top ${sheet.y}`);
+        assert(sheet.y + Math.min(sheet.height, size.height) <= size.height + 2, `desktop sheet bottom`);
+        const centered = Math.abs((sheet.x + sheet.width / 2) - size.width / 2);
+        assert(centered <= 4, `desktop sheet not centered ${centered}`);
+      } else {
+        assert(sheet.width <= size.width + 1, `${size.width} sheet wider than viewport`);
+        await page.locator("#flipCta").scrollIntoViewIfNeeded();
+        const cta = await page.locator("#flipCta").boundingBox();
+        assert(cta, `${size.width} checkout cta missing`);
+        assert(cta.y >= 0 && cta.y + cta.height <= size.height + 2, `${size.width} checkout cta clipped ${cta.y}`);
+      }
+      await page.locator("#flipClose").click();
+    }
+    await page.close();
+  }
   await browser.close();
 }
 
