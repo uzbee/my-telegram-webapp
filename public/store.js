@@ -77,6 +77,25 @@ function applyTelegram() {
   tg.setBackgroundColor?.("#0b0b0d");
 }
 
+async function revealOwnerAdminButton() {
+  const initData = window.Telegram?.WebApp?.initData;
+  if (!initData) return;
+  try {
+    window.Telegram.WebApp.ready?.();
+    const res = await fetch("/api/telegram/check", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ initData }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (data.isAdmin === true) {
+      document.getElementById("adminTopBtn")?.classList.remove("hidden");
+    }
+  } catch {
+    // Storefront stays usable if Telegram verification is unavailable.
+  }
+}
+
 function formatCount(n) {
   return `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ")} ta username`;
 }
@@ -540,4 +559,5 @@ renderPremiumCards();
 bindMagnify(grid);
 bindMagnify(premiumGrid);
 applyTelegram();
+revealOwnerAdminButton();
 load({ reset: true });

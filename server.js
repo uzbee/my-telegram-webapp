@@ -24,6 +24,13 @@ import { dialect, initDb, nowIso, sql, storageInfo } from "./src/db.js";
 import { applyBulk, decimalFromUnknown, formatPriceDisplay } from "./src/money.js";
 import { listUsernames, parseListParams, publicItem } from "./src/query.js";
 import { seedUsernames } from "./src/seed.js";
+import {
+  adminTelegramId,
+  botToken,
+  isAdminButtonMatch,
+  isAdminLoginMatch,
+  verifyTelegramInitData,
+} from "./src/telegramAuth.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -86,6 +93,56 @@ app.get("/api/usernames", async (req, res) => {
     offset: params.offset,
     limit: params.limit,
   });
+});
+
+function telegramCheckPayload(initData) {
+  const token = botToken();
+  const telegramConfigured = token !== "";
+  const idConfigured = adminTelegramId() !== "";
+  const denied = {
+    isAdmin: false,
+    autoLoginEnabled: false,
+    telegramConfigured,
+    idConfigured,
+  };
+  if (!telegramConfigured || typeof initData !== "string" || initData.trim() === "") {
+    return denied;
+  }
+  const verified = verifyTelegramInitData(initData, token);
+  if (!verified.ok) return denied;
+  return {
+    isAdmin: isAdminButtonMatch(verified.user),
+    autoLoginEnabled: isAdminLoginMatch(verified.user),
+    telegramConfigured,
+    idConfigured,
+  };
+}
+
+app.post("/api/telegram/check", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const initData = typeof req.body?.initData === "string" ? req.body.initData : "";
+  res.json(telegramCheckPayload(initData));
+});
+
+app.post("/api/admin/telegram-login", requireWriteOrigin, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const ip = clientIp(req);
+  if (!(await loginAllowed(ip))) {
+    return res.status(429).json({ error: "too_many_attempts" });
+  }
+
+  const token = botToken();
+  const initData = typeof req.body?.initData === "string" ? req.body.initData : "";
+  const verified = token ? verifyTelegramInitData(initData, token) : { ok: false };
+  if (!verified.ok || !isAdminLoginMatch(verified.user)) {
+    await recordLoginFailure(ip);
+    return res.status(401).json({ error: "unauthorized" });
+  }
+
+  await clearLoginFailures(ip);
+  const session = await createSession();
+  setSessionCookie(req, res, session.token, session.expiresAt);
+  res.json({ ok: true });
 });
 
 app.get("/api/admin/session", async (req, res) => {

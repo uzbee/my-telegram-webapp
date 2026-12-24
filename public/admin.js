@@ -215,10 +215,35 @@ document.getElementById("bulkConfirm").addEventListener("click", async () => {
   }
 });
 
+async function tryTelegramLogin() {
+  const initData = window.Telegram?.WebApp?.initData;
+  if (!initData) return false;
+  try {
+    window.Telegram.WebApp.ready?.();
+    const { res } = await api("/api/admin/telegram-login", {
+      method: "POST",
+      body: JSON.stringify({ initData }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 const session = await api("/api/admin/session");
 if (session.data.authenticated) {
   showAdmin();
   await loadList(true);
+} else if (await tryTelegramLogin()) {
+  const refreshed = await api("/api/admin/session");
+  if (refreshed.data.authenticated) {
+    showAdmin();
+    await loadList(true);
+  } else if (!session.data.passwordConfigured) {
+    showLogin("Admin panel ADMIN_PASSWORD o‘rnatilmaguncha yopiq.");
+  } else {
+    showLogin();
+  }
 } else if (!session.data.passwordConfigured) {
   showLogin("Admin panel ADMIN_PASSWORD o‘rnatilmaguncha yopiq.");
 } else {

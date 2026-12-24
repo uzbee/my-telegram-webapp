@@ -1,5 +1,12 @@
+import { createHmac } from "node:crypto";
+import { spawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 const base = process.env.BASE_URL || "http://127.0.0.1:3000";
 const password = process.env.ADMIN_PASSWORD || "";
+const DUMMY_BOT_TOKEN = "123456789:TEST-DUMMY-BOT-TOKEN";
 const PRIVATE_PRICE_KEYS = ["old_price", "old_price_display", "base_price", "cost"];
 
 function assert(condition, message) {
@@ -125,6 +132,9 @@ assert(storefront.body.includes('id="intro"'), "storefront missing intro overlay
 assert(!storefront.body.includes("IGusr"), "storefront should not show IGusr wordmark");
 assert(storefront.body.includes("/assets/igusr-logo.png"), "storefront missing intro logo");
 assert(storefront.body.includes("O‘tkazib yuborish"), "storefront missing skip button");
+assert(storefront.body.includes('id="adminTopBtn"'), "storefront missing owner admin button");
+assert(storefront.body.includes('class="admin-top-btn hidden"'), "owner admin button should start hidden");
+assert(storefront.body.includes('class="admin-link" href="/admin"'), "footer admin link missing");
 
 const adminPage = await text("/admin");
 assert(adminPage.res.ok, "admin html failed");
@@ -154,6 +164,167 @@ assert(unauth.status === 401, `unauth write ${unauth.status}`);
 
 const unauthList = await fetch(`${base}/api/admin/usernames`);
 assert(unauthList.status === 401, `unauth admin list ${unauthList.status}`);
+
+function signInitData(fields, token) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(fields)) params.set(key, String(value));
+  const pairs = [...params.entries()].sort((left, right) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0));
+  const dataCheckString = pairs.map(([key, value]) => `${key}=${value}`).join("\n");
+  const secret = createHmac("sha256", "WebAppData").update(token).digest();
+  const hash = createHmac("sha256", secret).update(dataCheckString).digest("hex");
+  params.set("hash", hash);
+  return params.toString();
+}
+
+function userField(id, username) {
+  return JSON.stringify({ id, username, first_name: "Test" });
+}
+
+async function postJson(url, body) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { res, data };
+}
+
+async function waitForHealth(url) {
+  const started = Date.now();
+  while (Date.now() - started < 20000) {
+    try {
+      const res = await fetch(`${url}/api/health`);
+      if (res.ok) return;
+    } catch {
+      // Server is still starting.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  throw new Error(`telegram test server did not start at ${url}`);
+}
+
+async function withTelegramServer(env, fn) {
+  const dir = mkdtempSync(path.join(tmpdir(), "tg-verify-"));
+  const port = 3200 + Math.floor(Math.random() * 500);
+  const child = spawn(process.execPath, ["server.js"], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      DB_PATH: path.join(dir, "app.db"),
+      DATABASE_URL: "",
+      BOT_TOKEN: env.BOT_TOKEN ?? "",
+      ADMIN_TELEGRAM_ID: env.ADMIN_TELEGRAM_ID ?? "",
+      ADMIN_TELEGRAM_USERNAME: env.ADMIN_TELEGRAM_USERNAME ?? "",
+      ADMIN_PASSWORD: "verify-local-test-password",
+      NODE_ENV: "test",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  child.stdout.on("data", (chunk) => {
+    output += chunk;
+  });
+  child.stderr.on("data", (chunk) => {
+    output += chunk;
+  });
+  const url = `http://127.0.0.1:${port}`;
+  try {
+    await waitForHealth(url);
+    await fn(url);
+  } catch (error) {
+    error.message = `${error.message}\n${output.slice(-800)}`;
+    throw error;
+  } finally {
+    child.kill("SIGTERM");
+  }
+}
+
+function assertCheckShape(data, label) {
+  assert(data && typeof data === "object", `${label} missing body`);
+  assert(
+    Object.keys(data).sort().join(",") === "autoLoginEnabled,idConfigured,isAdmin,telegramConfigured",
+    `${label} keys ${Object.keys(data).join(",")}`,
+  );
+  const serialized = JSON.stringify(data);
+  assert(!serialized.includes(DUMMY_BOT_TOKEN), `${label} leaked bot token`);
+  assert(!serialized.includes("424242"), `${label} leaked telegram id`);
+  assert(!serialized.includes("owneradmin"), `${label} leaked telegram username`);
+}
+
+await withTelegramServer(
+  { BOT_TOKEN: DUMMY_BOT_TOKEN, ADMIN_TELEGRAM_USERNAME: "owneradmin" },
+  async (url) => {
+    const now = Math.floor(Date.now() / 1000);
+    const validUser = signInitData(
+      { auth_date: String(now), query_id: "AAE-user", user: userField(111, "owneradmin") },
+      DUMMY_BOT_TOKEN,
+    );
+    const missing = await postJson(`${url}/api/telegram/check`, {});
+    assert(missing.res.ok, "missing initData check status");
+    assertCheckShape(missing.data, "missing check");
+    assert(missing.data.isAdmin === false && missing.data.autoLoginEnabled === false, "missing initData should deny");
+
+    const tampered = await postJson(`${url}/api/telegram/check`, { initData: `${validUser}&x=1` });
+    assert(tampered.data.isAdmin === false, "tampered initData should deny button");
+    const tamperedLogin = await postJson(`${url}/api/admin/telegram-login`, { initData: `${validUser}&x=1` });
+    assert(tamperedLogin.res.status === 401, `tampered telegram-login ${tamperedLogin.res.status}`);
+
+    const expired = signInitData(
+      { auth_date: String(now - 90000), user: userField(111, "owneradmin") },
+      DUMMY_BOT_TOKEN,
+    );
+    const expiredCheck = await postJson(`${url}/api/telegram/check`, { initData: expired });
+    assert(expiredCheck.data.isAdmin === false, "expired initData should deny");
+    const expiredLogin = await postJson(`${url}/api/admin/telegram-login`, { initData: expired });
+    assert(expiredLogin.res.status === 401, `expired telegram-login ${expiredLogin.res.status}`);
+
+    const usernameCheck = await postJson(`${url}/api/telegram/check`, { initData: validUser });
+    assertCheckShape(usernameCheck.data, "username check");
+    assert(usernameCheck.data.isAdmin === true, "username match should show admin button");
+    assert(usernameCheck.data.autoLoginEnabled === false, "username match must not enable auto login");
+    assert(usernameCheck.data.telegramConfigured === true, "telegramConfigured");
+    assert(usernameCheck.data.idConfigured === false, "idConfigured false without numeric id");
+    const usernameLogin = await postJson(`${url}/api/admin/telegram-login`, { initData: validUser });
+    assert(usernameLogin.res.status === 401, `username-only telegram-login ${usernameLogin.res.status}`);
+  },
+);
+
+await withTelegramServer(
+  { BOT_TOKEN: DUMMY_BOT_TOKEN, ADMIN_TELEGRAM_ID: "424242", ADMIN_TELEGRAM_USERNAME: "owneradmin" },
+  async (url) => {
+    const now = Math.floor(Date.now() / 1000);
+    const owner = signInitData(
+      { auth_date: String(now), user: userField(424242, "owneradmin") },
+      DUMMY_BOT_TOKEN,
+    );
+    const other = signInitData(
+      { auth_date: String(now), user: userField(999001, "someone") },
+      DUMMY_BOT_TOKEN,
+    );
+
+    const ownerCheck = await postJson(`${url}/api/telegram/check`, { initData: owner });
+    assertCheckShape(ownerCheck.data, "owner check");
+    assert(ownerCheck.data.isAdmin === true, "owner id should show admin button");
+    assert(ownerCheck.data.autoLoginEnabled === true, "owner id should enable auto login");
+    assert(ownerCheck.data.idConfigured === true, "idConfigured");
+
+    const ownerLogin = await postJson(`${url}/api/admin/telegram-login`, { initData: owner });
+    assert(ownerLogin.res.status === 200, `owner telegram-login ${ownerLogin.res.status}`);
+    assert(ownerLogin.data.ok === true, "owner telegram-login body");
+    const cookie = ownerLogin.res.headers.get("set-cookie");
+    assert(cookie && cookie.includes("HttpOnly"), "telegram login cookie");
+    const adminList = await fetch(`${url}/api/admin/usernames?limit=1`, { headers: { cookie } });
+    assert(adminList.ok, `telegram session admin list ${adminList.status}`);
+
+    const otherCheck = await postJson(`${url}/api/telegram/check`, { initData: other });
+    assert(otherCheck.data.isAdmin === false, "other user should not see admin button");
+    assert(otherCheck.data.autoLoginEnabled === false, "other user auto login");
+    const otherLogin = await postJson(`${url}/api/admin/telegram-login`, { initData: other });
+    assert(otherLogin.res.status === 401, `other user telegram-login ${otherLogin.res.status}`);
+  },
+);
 
 if (!password) {
   const login = await fetch(`${base}/api/admin/login`, {
