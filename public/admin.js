@@ -162,9 +162,18 @@ adminList.addEventListener("click", async (event) => {
   }
 });
 
+const addStatus = document.getElementById("addStatus");
+
+function showAddStatus(message, isError) {
+  addStatus.textContent = message;
+  addStatus.classList.toggle("error", Boolean(isError));
+  addStatus.classList.remove("hidden");
+}
+
 document.getElementById("addForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = new FormData(event.target);
+  const username = String(form.get("username") || "").trim().replace(/^@/, "");
   const { res } = await api("/api/admin/usernames", {
     method: "POST",
     body: JSON.stringify({
@@ -176,9 +185,10 @@ document.getElementById("addForm").addEventListener("submit", async (event) => {
   });
   if (res.ok) {
     event.target.reset();
+    showAddStatus(`@${username} qo‘shildi.`, false);
     loadList(true);
   } else {
-    alert("Qo‘shib bo‘lmadi. Username yoki narxni tekshiring.");
+    showAddStatus("Qo‘shib bo‘lmadi. Username yoki narxni tekshiring.", true);
   }
 });
 
@@ -196,6 +206,8 @@ document.getElementById("bulkForm").addEventListener("submit", async (event) => 
     body: JSON.stringify(bulkPayload),
   });
   if (!res.ok) return alert("Ommaviy yangilash uchun qiymatlarni tekshiring.");
+  const bulkDetails = document.getElementById("bulkForm").closest("details");
+  if (bulkDetails) bulkDetails.open = true;
   document.getElementById("bulkPreview").classList.remove("hidden");
   document.getElementById("bulkPreviewText").textContent = `${data.count} ta username narxi o‘zgaradi.`;
   document.getElementById("bulkSample").innerHTML = data.sample

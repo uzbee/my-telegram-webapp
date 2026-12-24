@@ -41,6 +41,42 @@
 
     <section class="hidden" id="adminApp">
       <section class="toolbar">
+        <h2>Yangi username</h2>
+        <form id="addForm" class="admin-form grid-form">
+          <label>Username <input name="username" required maxlength="30" /></label>
+          <label>Narx <input name="price" required inputmode="decimal" /></label>
+          <label>Eski narx <input name="old_price" inputmode="decimal" /></label>
+          <label>Yetkazib berish
+            <select name="delivery"><option>Instant</option><option>Manual</option></select>
+          </label>
+          <button class="contact" type="submit">Qo‘shish</button>
+        </form>
+        <p class="form-status hidden" id="addStatus" role="status"></p>
+      </section>
+
+      <details class="toolbar admin-bulk">
+        <summary>Ommaviy narx yangilash</summary>
+        <form id="bulkForm" class="admin-form grid-form">
+          <label>Min narx <input name="min" required inputmode="decimal" /></label>
+          <label>Max narx <input name="max" required inputmode="decimal" /></label>
+          <label>Amal
+            <select name="mode">
+              <option value="add">+$ qo‘shish</option>
+              <option value="subtract">-$ ayirish</option>
+              <option value="percent">% o‘zgartirish</option>
+            </select>
+          </label>
+          <label>Qiymat <input name="amount" required inputmode="decimal" /></label>
+          <button class="more" type="submit">Ko‘rib chiqish</button>
+        </form>
+        <div id="bulkPreview" class="hidden">
+          <p id="bulkPreviewText"></p>
+          <ul id="bulkSample"></ul>
+          <button class="contact" id="bulkConfirm" type="button">Tasdiqlash</button>
+        </div>
+      </details>
+
+      <section class="toolbar">
         <div class="filters">
           <label class="search grow">Qidiruv <input id="adminSearch" type="search" placeholder="Username..." /></label>
           <label class="sort">Holat
@@ -65,41 +101,6 @@
       <div class="more-wrap">
         <button class="more hidden" id="adminMore" type="button">Ko‘proq yuklash</button>
       </div>
-
-      <section class="toolbar">
-        <h2>Yangi username</h2>
-        <form id="addForm" class="admin-form grid-form">
-          <label>Username <input name="username" required maxlength="30" /></label>
-          <label>Narx <input name="price" required inputmode="decimal" /></label>
-          <label>Eski narx <input name="old_price" inputmode="decimal" /></label>
-          <label>Yetkazib berish
-            <select name="delivery"><option>Instant</option><option>Manual</option></select>
-          </label>
-          <button class="contact" type="submit">Qo‘shish</button>
-        </form>
-      </section>
-
-      <section class="toolbar">
-        <h2>Ommaviy narx yangilash</h2>
-        <form id="bulkForm" class="admin-form grid-form">
-          <label>Min narx <input name="min" required inputmode="decimal" /></label>
-          <label>Max narx <input name="max" required inputmode="decimal" /></label>
-          <label>Amal
-            <select name="mode">
-              <option value="add">+$ qo‘shish</option>
-              <option value="subtract">-$ ayirish</option>
-              <option value="percent">% o‘zgartirish</option>
-            </select>
-          </label>
-          <label>Qiymat <input name="amount" required inputmode="decimal" /></label>
-          <button class="more" type="submit">Ko‘rib chiqish</button>
-        </form>
-        <div id="bulkPreview" class="hidden">
-          <p id="bulkPreviewText"></p>
-          <ul id="bulkSample"></ul>
-          <button class="contact" id="bulkConfirm" type="button">Tasdiqlash</button>
-        </div>
-      </section>
     </section>
   </div>
   <script type="module" src="/admin.js"></script>

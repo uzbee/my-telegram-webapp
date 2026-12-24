@@ -140,6 +140,30 @@ const adminPage = await text("/admin");
 assert(adminPage.res.ok, "admin html failed");
 assert(!adminPage.body.includes('id="intro"'), "admin should not load intro overlay");
 assert(!adminPage.body.includes("/intro.js"), "admin should not load intro.js");
+const addFormAt = adminPage.body.indexOf('id="addForm"');
+const bulkFormAt = adminPage.body.indexOf('id="bulkForm"');
+const adminSearchAt = adminPage.body.indexOf('id="adminSearch"');
+const adminListAt = adminPage.body.indexOf('id="adminList"');
+assert(addFormAt > 0 && addFormAt < bulkFormAt, "add form should sit above bulk pricing");
+assert(bulkFormAt < adminSearchAt && adminSearchAt < adminListAt, "search and list should follow bulk pricing");
+assert(adminPage.body.includes("<details class=\"toolbar admin-bulk\">"), "bulk pricing should be collapsible");
+assert(adminPage.body.includes('id="addStatus"'), "add form should have inline status");
+for (const id of [
+  "addForm",
+  "bulkForm",
+  "bulkPreview",
+  "bulkPreviewText",
+  "bulkSample",
+  "bulkConfirm",
+  "adminSearch",
+  "adminStatus",
+  "adminDelivery",
+  "adminCount",
+  "adminList",
+  "adminMore",
+]) {
+  assert(adminPage.body.includes(`id="${id}"`), `admin missing #${id}`);
+}
 
 const storeJs = await text("/store.js");
 assert(storeJs.body.includes("price_display"), "store.js should read sale price_display");
