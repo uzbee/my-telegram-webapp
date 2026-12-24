@@ -19,7 +19,10 @@
 html, body { margin: 0; padding: 0; max-width: 100%; overflow-x: clip; }
 body {
   font-family: Nunito, "Segoe UI", sans-serif;
-  background: var(--bg);
+  background:
+    radial-gradient(circle at 12% 38%, rgba(255, 70, 70, 0.09), transparent 42%),
+    radial-gradient(circle at 90% 24%, rgba(45, 190, 255, 0.09), transparent 45%),
+    var(--bg);
   color: var(--text);
   min-height: 100vh;
 }
@@ -162,29 +165,70 @@ body.modal-open, body.premium-open {
 .grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  gap: 7px;
   touch-action: pan-y;
 }
 .card {
   position: relative;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 10px 4px 10px;
-  box-shadow: var(--shadow);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 15px;
+  background: transparent;
+  box-shadow:
+    -3px -3px 10px rgba(67, 229, 255, 0.34),
+    3px 4px 12px rgba(255, 79, 106, 0.32),
+    0 8px 18px rgba(0, 0, 0, 0.55);
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
   cursor: pointer;
   transform: translateY(0) scale(1);
-  transition: transform 180ms cubic-bezier(.2,.8,.2,1), border-color 180ms ease, box-shadow 180ms ease;
+  transition: transform 180ms cubic-bezier(.2,.8,.2,1), box-shadow 180ms ease;
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+.card-rim {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  border-radius: inherit;
+  padding: 1.35px;
+  background: linear-gradient(135deg, #43e5ff 0%, #2f8fff 22%, rgba(255, 255, 255, 0.22) 48%, #ff4f6a 76%, #ff9938 100%);
+}
+.card-face {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 104px;
+  border-radius: 13.7px;
+  padding: 15px 4px 12px;
+  overflow: hidden;
+  background: linear-gradient(155deg, rgba(16, 28, 46, 0.92) 0%, rgba(10, 12, 20, 0.95) 54%, rgba(28, 12, 18, 0.92) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.card-face::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(122deg, rgba(255, 255, 255, 0) 20%, rgba(255, 255, 255, 0.14) 36%, rgba(255, 255, 255, 0.03) 44%, rgba(255, 255, 255, 0) 60%);
+  pointer-events: none;
+}
+.card-face::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 10%;
+  right: 10%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  pointer-events: none;
 }
 .card.is-near {
   transform: translateY(-2px) scale(1.04);
@@ -192,23 +236,37 @@ body.modal-open, body.premium-open {
 }
 .card.is-hot, .card:hover {
   transform: translateY(-5px) scale(1.12);
-  border-color: var(--line-hover);
-  box-shadow: 0 0 0 1px rgba(227, 193, 106, 0.35), 0 12px 24px rgba(212, 175, 55, 0.18);
+  box-shadow:
+    -4px -4px 14px rgba(98, 242, 255, 0.48),
+    4px 5px 16px rgba(255, 90, 118, 0.44),
+    0 12px 24px rgba(0, 0, 0, 0.5);
   z-index: 20;
 }
-.card.is-pinned { border-color: var(--line-hover); }
+.card.is-pinned {
+  box-shadow:
+    -3px -3px 10px rgba(67, 229, 255, 0.4),
+    3px 4px 12px rgba(255, 79, 106, 0.36),
+    0 0 0 1px rgba(227, 193, 106, 0.35),
+    0 8px 18px rgba(0, 0, 0, 0.55);
+}
 .card.is-in-cart {
-  border-color: rgba(227, 193, 106, 0.72);
-  box-shadow: 0 0 0 1px rgba(227, 193, 106, 0.28), var(--shadow);
+  box-shadow:
+    -4px -4px 12px rgba(98, 242, 255, 0.5),
+    4px 5px 14px rgba(255, 90, 118, 0.46),
+    0 8px 18px rgba(0, 0, 0, 0.55);
+}
+.card.is-in-cart .card-rim {
+  padding: 1.7px;
+  background: linear-gradient(135deg, #62f2ff 0%, #3aa3ff 22%, #fff2c2 50%, #ff5a76 76%, #ffb347 100%);
 }
 .card.is-holding {
   transform: scale(0.96);
-  border-color: var(--accent-strong);
 }
 .pin-dot {
   position: absolute;
   top: 6px;
   left: 6px;
+  z-index: 5;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -218,17 +276,17 @@ body.modal-open, body.premium-open {
 }
 .cart-toggle {
   position: absolute;
-  top: 3px;
-  right: 3px;
+  top: 5px;
+  right: 5px;
   z-index: 4;
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
   padding: 0;
-  border-radius: 50%;
-  border: 1px solid rgba(227, 193, 106, 0.45);
-  background: rgba(11, 11, 13, 0.82);
-  color: var(--accent-strong);
-  font-size: 0.72rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(8, 10, 16, 0.72);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 11px;
   font-weight: 800;
   line-height: 1;
   display: grid;
@@ -236,22 +294,25 @@ body.modal-open, body.premium-open {
   cursor: pointer;
 }
 .card.is-in-cart .cart-toggle {
-  border-color: #e4bd5d;
-  background: rgba(212, 175, 55, 0.22);
-  color: #f4ede0;
-  box-shadow: 0 0 0 1px rgba(227, 193, 106, 0.35);
+  background: linear-gradient(135deg, #35d4ff, #ff5d6c);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.25);
 }
 .card-hold-progress {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 5px;
-  background: rgba(212, 175, 55, 0.18);
+  left: 5px;
+  right: 5px;
+  bottom: 4px;
+  z-index: 4;
+  height: 6px;
+  background: rgba(4, 6, 12, 0.92);
+  border: 1px solid rgba(255, 246, 204, 0.35);
   pointer-events: none;
   opacity: 0;
-  border-radius: 0 0 11px 11px;
+  border-radius: 999px;
   overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55);
 }
 .card.is-holding .card-hold-progress {
   opacity: 1;
@@ -261,28 +322,59 @@ body.modal-open, body.premium-open {
   display: block;
   height: 100%;
   width: 0;
-  background: linear-gradient(90deg, #c9982d, #ecc96e);
+  background: linear-gradient(90deg, #62f2ff 0%, #fff6cc 55%, #ffffff 100%);
+  box-shadow: 0 0 8px #fff6cc, 0 0 12px #62f2ff;
   animation: cart-hold-fill 5s linear forwards;
 }
 @keyframes cart-hold-fill {
   from { width: 0; }
   to { width: 100%; }
 }
-.logo-wrap {
+.logo-wrap,
+.ig-3d-badge {
+  position: relative;
+  z-index: 2;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 10px;
+  padding: 0;
+  background: radial-gradient(circle at 26% 108%, #fdf497 0%, #fdf497 5%, #fd5949 42%, #d6249f 66%, #285AEB 100%);
+  box-shadow:
+    0 6px 14px rgba(214, 36, 159, 0.42),
+    0 0 12px rgba(253, 89, 73, 0.32),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.55),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.32);
   display: grid;
   place-items: center;
-  background: var(--bg-elev);
-  border-radius: 10px;
-  padding: 8px 0;
+  border: 0.7px solid rgba(255, 255, 255, 0.42);
 }
-.logo-wrap img { width: 28px; height: 28px; }
+.ig-3d-badge::after {
+  content: "";
+  position: absolute;
+  inset: 1px 2px 52% 2px;
+  border-radius: 8px 8px 14px 14px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0));
+  pointer-events: none;
+}
+.logo-wrap svg,
+.ig-3d-badge svg {
+  width: 20px;
+  height: 20px;
+}
 .username {
+  position: relative;
+  z-index: 2;
   margin: 0;
+  max-width: 100%;
+  padding: 0 2px;
   text-align: center;
   font-size: 0.72rem;
   font-weight: 800;
-  letter-spacing: 0;
+  letter-spacing: -0.01em;
   line-height: 1.15;
+  color: #ffffff;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: clip;
@@ -296,7 +388,15 @@ body.modal-open, body.premium-open {
   overflow: hidden;
   text-overflow: clip;
 }
-.price { font-size: 0.68rem; }
+.price {
+  position: relative;
+  z-index: 2;
+  max-width: 100%;
+  padding: 0 2px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #eef6ff;
+}
 .flip-price { font-size: 1.15rem; }
 .badge {
   align-self: center;
@@ -674,18 +774,21 @@ body.modal-open, body.premium-open {
   .brand h1 { font-size: 0.95rem; }
   .brand p { font-size: 0.66rem; }
   .brand img { width: 30px; height: 30px; }
-  .cart-toggle { width: 16px; height: 16px; font-size: 0.64rem; top: 2px; right: 2px; }
+  .cart-toggle { width: 15px; height: 15px; font-size: 10px; top: 3px; right: 3px; }
   .cart-fab, .premium-fab { width: 52px; height: 52px; }
   .cart-fab { right: 76px; }
   .cart-fab img { width: 28px; height: 28px; }
   .premium-fab img { width: 30px; height: 30px; }
   .menu-btn { width: 34px; height: 34px; }
   .admin-top-btn { padding: 6px 8px; font-size: 0.68rem; }
-  .card { padding: 8px 2px; gap: 4px; border-radius: 10px; }
-  .logo-wrap { padding: 6px 0; }
-  .logo-wrap img { width: 22px; height: 22px; }
-  .username { font-size: 0.62rem; }
-  .price { font-size: 0.62rem; }
+  .grid { gap: 5px; }
+  .card { border-radius: 12px; }
+  .card-face { min-height: 92px; padding: 12px 2px 10px; gap: 4px; border-radius: 10.7px; }
+  .logo-wrap, .ig-3d-badge { width: 28px; height: 28px; flex-basis: 28px; border-radius: 8px; }
+  .logo-wrap svg, .ig-3d-badge svg { width: 16px; height: 16px; }
+  .username { font-size: 0.6rem; }
+  .price { font-size: 0.58rem; }
+  .card-hold-progress { left: 3px; right: 3px; bottom: 3px; height: 5px; }
   .pattern-btn { width: 34px; height: 34px; font-size: 0.7rem; }
   .pattern-row { gap: 6px; }
 }
@@ -720,15 +823,21 @@ body.modal-open, body.premium-open {
   .brand p { font-size: 0.92rem; }
   .toolbar { padding: 16px; border-radius: 20px; margin-bottom: 18px; }
   .grid { gap: 14px; }
-  .card {
-    border-radius: 16px;
-    padding: 16px 10px;
+  .card { border-radius: 18px; }
+  .card-rim { padding: 1.6px; }
+  .card.is-in-cart .card-rim { padding: 1.9px; }
+  .card-face {
+    min-height: 148px;
+    padding: 22px 8px 16px;
     gap: 10px;
+    border-radius: 16.4px;
   }
-  .logo-wrap { padding: 12px 0; border-radius: 14px; }
-  .logo-wrap img { width: 50px; height: 50px; }
-  .username { font-size: 1.05rem; letter-spacing: 0.02em; }
-  .price { font-size: 0.95rem; }
+  .cart-toggle { width: 22px; height: 22px; top: 8px; right: 8px; font-size: 13px; }
+  .logo-wrap, .ig-3d-badge { width: 48px; height: 48px; flex-basis: 48px; border-radius: 13px; }
+  .logo-wrap svg, .ig-3d-badge svg { width: 28px; height: 28px; }
+  .username { font-size: 1.02rem; letter-spacing: 0.01em; }
+  .price { font-size: 0.92rem; }
+  .card-hold-progress { left: 10px; right: 10px; bottom: 7px; height: 7px; }
   .premium-grid { gap: 16px; }
   .premium-card { min-height: 180px; }
   .premium-card h3 { font-size: 1.3rem; }
@@ -816,7 +925,10 @@ body.drawer-open .drawer {
   position: relative;
   z-index: 2;
   min-height: 100vh;
-  background: var(--bg);
+  background:
+    radial-gradient(circle at 12% 38%, rgba(255, 70, 70, 0.09), transparent 42%),
+    radial-gradient(circle at 90% 24%, rgba(45, 190, 255, 0.09), transparent 45%),
+    var(--bg);
   transform: none;
   transform-origin: center center;
   border-radius: 0;
