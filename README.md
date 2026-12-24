@@ -1,6 +1,6 @@
 # Raqamli Mahsulot — Telegram Web App
 
-Bu loyiha 4 belgili Instagram username’larni ko‘rish va to‘lov usullarini tanlash uchun mobilga mos Telegram Web App. Do‘kon sahifasi ochiq: qidiruv, kartochka orqali demo to‘lov oynasi va `@cabror` chat havolasi kirishsiz ishlaydi. Ochiq do‘konda narxlar ko‘rsatilmaydi. Narxlarni ko‘rish va o‘zgartirish faqat admin panel orqali, `ADMIN_PASSWORD` bilan himoyalangan.
+Bu loyiha 4 belgili Instagram username’larni ko‘rish va to‘lov usullarini tanlash uchun mobilga mos Telegram Web App. Do‘kon sahifasi ochiq: qidiruv, kartochka orqali demo to‘lov oynasi va `@cabror` chat havolasi kirishsiz ishlaydi. Ochiq do‘konda yakuniy sotuv narxlari ko‘rinadi. Boshlang‘ich narxlarga bir marta `+$40` qo‘shilgan. Narxlarni o‘zgartirish faqat admin panel orqali, `ADMIN_PASSWORD` bilan himoyalangan.
 
 Ma’lumotlar serverda saqlanadi. Admin narxni o‘zgartirsa, yangi qiymat bazada saqlanadi va admin panelda darhol ko‘rinadi. Do‘kon kartochkalari 4 ustunda, qora va oltin mavzuda chiqadi. Premium bo‘limida hozircha `o222`, `77xx` va `c77r` bor. To‘lov rekvizitlari `public/payments.js` ichida, hozircha DEMO qiymatlar.
 
@@ -103,4 +103,4 @@ Kartochka ochilganda to‘lov usuli tanlanadi va `https://t.me/cabror` chati use
 - tanlangan narx oralig‘ida `+$`, `-$` yoki `%` bilan ommaviy yangilash
 - yangi username qo‘shish yoki e’lonni o‘chirish
 
-Sotilgan username’lar ochiq do‘konda ko‘rinmaydi. Ochiq `/api/usernames` javobida `price`, `price_display`, `old_price` va `old_price_display` maydonlari yo‘q.
+Sotilgan username’lar ochiq do‘konda ko‘rinmaydi. Ochiq `/api/usernames` javobida yakuniy `price` va `price_display` bor, `old_price` esa yashirin qoladi.

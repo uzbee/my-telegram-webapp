@@ -8,7 +8,7 @@ const SORTS = {
   za: "username_key desc",
 };
 
-const PUBLIC_SORTS = new Set(["az", "za"]);
+const PUBLIC_SORTS = new Set(["az", "za", "price_asc", "price_desc"]);
 
 export function parseListParams(query, includeSold) {
   const limitRaw = Number(query.limit ?? 48);
@@ -93,6 +93,8 @@ export function publicItem(row) {
   return {
     id: row.id,
     username: row.username,
+    price: row.price,
+    price_display: row.price_display,
     delivery: row.delivery,
   };
 }

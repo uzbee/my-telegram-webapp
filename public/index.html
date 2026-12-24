@@ -36,6 +36,8 @@
           <select id="sortSelect">
             <option value="az" selected>A–Z</option>
             <option value="za">Z–A</option>
+            <option value="price_asc">Narx ↑</option>
+            <option value="price_desc">Narx ↓</option>
           </select>
         </label>
       </div>
@@ -98,11 +100,15 @@
         <div class="flip-face flip-front">
           <img src="/instagram.svg" alt="" width="64" height="64" />
           <h2 id="flipFrontName">@</h2>
+          <p class="flip-price hidden" id="flipFrontPrice"></p>
         </div>
         <div class="flip-face flip-back">
           <header class="flip-back-head">
             <img src="/instagram.svg" alt="" width="36" height="36" />
-            <h2 id="flipBackName">@</h2>
+            <div class="flip-title">
+              <h2 id="flipBackName">@</h2>
+              <p class="flip-price hidden" id="flipBackPrice"></p>
+            </div>
             <button class="flip-close" id="flipClose" type="button" aria-label="Yopish">×</button>
           </header>
           <div class="pay-grid" id="payGrid">

@@ -25,6 +25,8 @@ const flipOverlay = document.getElementById("flipOverlay");
 const flipCard = document.getElementById("flipCard");
 const flipFrontName = document.getElementById("flipFrontName");
 const flipBackName = document.getElementById("flipBackName");
+const flipFrontPrice = document.getElementById("flipFrontPrice");
+const flipBackPrice = document.getElementById("flipBackPrice");
 const payGrid = document.getElementById("payGrid");
 const payDetails = document.getElementById("payDetails");
 const payValue = document.getElementById("payValue");
@@ -34,6 +36,7 @@ const flipCta = document.getElementById("flipCta");
 
 const modal = {
   username: "",
+  priceDisplay: "",
   method: null,
   closing: false,
 };
@@ -71,9 +74,10 @@ function escapeHtml(value) {
 }
 
 function cardHtml(item) {
-  return `<article class="card" data-username="${escapeHtml(item.username)}" tabindex="0" role="button">
+  return `<article class="card" data-username="${escapeHtml(item.username)}" data-price="${escapeHtml(item.price_display || "")}" tabindex="0" role="button">
     <div class="logo-wrap"><img src="/instagram.svg" alt="" width="52" height="52" /></div>
     <h2 class="username">@${escapeHtml(item.username)}</h2>
+    <p class="price">${escapeHtml(item.price_display || "")}</p>
   </article>`;
 }
 
@@ -217,7 +221,7 @@ function bindMagnify(container) {
       return;
     }
     if (wasTouch && tapCard && !flipOverlay.hidden) return;
-    if (wasTouch && tapCard) openFlip(tapCard.dataset.username, tapCard);
+    if (wasTouch && tapCard) openFlip(tapCard.dataset.username, tapCard, tapCard.dataset.price);
   };
 
   container.addEventListener("pointerup", endPointer);
@@ -234,7 +238,7 @@ function bindMagnify(container) {
       return;
     }
     if (event.pointerType === "touch") return;
-    openFlip(card.dataset.username, card);
+    openFlip(card.dataset.username, card, card.dataset.price);
   });
 
   container.addEventListener("keydown", (event) => {
@@ -242,7 +246,7 @@ function bindMagnify(container) {
     const card = event.target.closest(".card, .premium-card");
     if (!card) return;
     event.preventDefault();
-    openFlip(card.dataset.username, card);
+    openFlip(card.dataset.username, card, card.dataset.price);
   });
 }
 
@@ -252,7 +256,8 @@ function paymentById(id) {
 
 function contactUrl(username, method) {
   const pay = method ? ` ${method.label} orqali` : "";
-  const text = `Salom! @${username} uchun${pay} to‘lov qilmoqchiman. Screenshot yuboraman.`;
+  const price = modal.priceDisplay ? ` (${modal.priceDisplay})` : "";
+  const text = `Salom! @${username}${price} uchun${pay} to‘lov qilmoqchiman. Screenshot yuboraman.`;
   return `https://t.me/cabror?text=${encodeURIComponent(text)}`;
 }
 
@@ -282,11 +287,21 @@ function selectPayment(id) {
   setCta(modal.username, method);
 }
 
-function openFlip(username, sourceEl) {
+function setFlipPrice(priceDisplay) {
+  const hasPrice = Boolean(priceDisplay);
+  flipFrontPrice.textContent = priceDisplay || "";
+  flipBackPrice.textContent = priceDisplay || "";
+  flipFrontPrice.classList.toggle("hidden", !hasPrice);
+  flipBackPrice.classList.toggle("hidden", !hasPrice);
+}
+
+function openFlip(username, sourceEl, priceDisplay = "") {
   if (!username || modal.closing) return;
   modal.username = username;
+  modal.priceDisplay = priceDisplay || "";
   flipFrontName.textContent = `@${username}`;
   flipBackName.textContent = `@${username}`;
+  setFlipPrice(modal.priceDisplay);
   resetPaymentUi();
   flipOverlay.hidden = false;
   document.body.classList.add("modal-open");
