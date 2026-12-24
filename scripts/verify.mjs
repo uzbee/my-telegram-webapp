@@ -121,6 +121,15 @@ assert(storefront.body.includes("o222"), "storefront missing premium o222");
 assert(storefront.body.includes("77xx"), "storefront missing premium 77xx");
 assert(storefront.body.includes("c77r"), "storefront missing premium c77r");
 assert(!/premium-card[\s\S]*\$\d/.test(storefront.body), "premium cards should not invent prices");
+assert(storefront.body.includes('id="intro"'), "storefront missing intro overlay");
+assert(storefront.body.includes("IGusr"), "storefront missing IGusr wordmark");
+assert(storefront.body.includes("/assets/igusr-logo.png"), "storefront missing intro logo");
+assert(storefront.body.includes("O‘tkazib yuborish"), "storefront missing skip button");
+
+const adminPage = await text("/admin");
+assert(adminPage.res.ok, "admin html failed");
+assert(!adminPage.body.includes('id="intro"'), "admin should not load intro overlay");
+assert(!adminPage.body.includes("/intro.js"), "admin should not load intro.js");
 
 const storeJs = await text("/store.js");
 assert(storeJs.body.includes("price_display"), "store.js should read sale price_display");

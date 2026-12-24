@@ -20,6 +20,14 @@ async function withPage(viewport, fn) {
   });
   const page = await context.newPage();
   await page.goto(`${base}/`, { waitUntil: "networkidle" });
+  const skip = page.locator("#introSkip");
+  if (await skip.count()) {
+    await skip.click();
+    await page.waitForFunction(() => {
+      const intro = document.getElementById("intro");
+      return !intro || intro.hidden || getComputedStyle(intro).pointerEvents === "none";
+    });
+  }
   await page.waitForSelector(".card");
   try {
     await fn(page);
