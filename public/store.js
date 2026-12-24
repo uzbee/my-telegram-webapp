@@ -157,16 +157,22 @@ function escapeHtml(value) {
     .replaceAll('"', "&quot;");
 }
 
+const IG_CAMERA_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5.2"></rect><circle cx="12" cy="12" r="4.1"></circle><circle cx="17.3" cy="6.7" r="1" fill="white" stroke="none"></circle></svg>`;
+
 function cardHtml(item) {
   const pinned = item.pinned === true;
   const inCart = cartHas(item.username);
   return `<article class="card${pinned ? " is-pinned" : ""}${inCart ? " is-in-cart" : ""}" data-username="${escapeHtml(item.username)}" data-price="${escapeHtml(item.price_display || "")}" data-price-raw="${escapeHtml(item.price || "")}" tabindex="0" role="button">
     ${pinned ? '<span class="pin-dot" aria-hidden="true"></span>' : ""}
-    <button class="cart-toggle" type="button" aria-label="${inCart ? "Savatdan o‘chirish" : "Savatga qo‘shish"}">${inCart ? "✓" : "+"}</button>
-    <div class="logo-wrap"><img src="/instagram.svg" alt="" width="52" height="52" /></div>
-    <h2 class="username">@${escapeHtml(item.username)}</h2>
-    <p class="price">${escapeHtml(item.price_display || "")}</p>
-    <span class="card-hold-progress" aria-hidden="true"></span>
+    <span class="card-rim">
+      <span class="card-face">
+        <button class="cart-toggle" type="button" aria-label="${inCart ? "Savatdan o‘chirish" : "Savatga qo‘shish"}">${inCart ? "✓" : "+"}</button>
+        <span class="logo-wrap ig-3d-badge">${IG_CAMERA_SVG}</span>
+        <h2 class="username">@${escapeHtml(item.username)}</h2>
+        <p class="price">${escapeHtml(item.price_display || "")}</p>
+        <span class="card-hold-progress" aria-hidden="true"></span>
+      </span>
+    </span>
   </article>`;
 }
 

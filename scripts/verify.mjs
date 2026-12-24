@@ -242,6 +242,14 @@ const styles = await text("/styles.css");
 assert(styles.body.includes("repeat(4, minmax(0, 1fr))"), "storefront grid is not 4 columns");
 assert(styles.body.includes("#0b0b0d"), "black gold background missing");
 assert(styles.body.includes("#d4af37"), "gold accent missing");
+assert(styles.body.includes("linear-gradient(155deg, rgba(16, 28, 46, 0.92)"), "neon card glass face missing");
+assert(styles.body.includes("linear-gradient(135deg, #43e5ff 0%, #2f8fff 22%"), "neon card rim missing");
+assert(styles.body.includes("#62f2ff 0%, #3aa3ff 22%, #fff2c2 50%"), "selected neon rim missing");
+assert(styles.body.includes("#eef6ff"), "ice-white card price missing");
+assert(styles.body.includes("#fff6cc"), "hold progress highlight missing");
+assert(!/\.card[^{]*\{[^}]*backdrop-filter:\s*blur/s.test(styles.body), "listing cards should not use backdrop-filter blur");
+assert(!/\.card-face[^{]*\{[^}]*backdrop-filter:\s*blur/s.test(styles.body), "card face should not use backdrop-filter blur");
+assert(!/\.card[^{]*\{[^}]*filter:\s*blur/s.test(styles.body), "listing cards should not use filter blur");
 
 const unauth = await fetch(`${base}/api/admin/usernames/1`, {
   method: "PATCH",
@@ -761,8 +769,14 @@ assert(deleted.ok, "cleanup created username failed");
     const overflow = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
       innerWidth: window.innerWidth,
+      columns: getComputedStyle(document.getElementById("grid")).gridTemplateColumns.split(" ").filter(Boolean).length,
+      cardFilter: getComputedStyle(document.querySelector("#grid .card")).filter,
+      faceBackdrop: getComputedStyle(document.querySelector("#grid .card-face")).backdropFilter,
     }));
     assert(overflow.scrollWidth <= overflow.innerWidth, `${size.width} overflow ${overflow.scrollWidth}`);
+    assert(overflow.columns === 4, `${size.width} grid columns ${overflow.columns}`);
+    assert(!overflow.cardFilter || overflow.cardFilter === "none", `${size.width} card filter ${overflow.cardFilter}`);
+    assert(!overflow.faceBackdrop || overflow.faceBackdrop === "none", `${size.width} card backdrop ${overflow.faceBackdrop}`);
 
     if (size.width === 390) {
       const creator = page.locator(".creator-link");
@@ -874,6 +888,8 @@ assert(deleted.ok, "cleanup created username failed");
       cart: cart?.naturalWidth || 0,
       headerSrc: header?.getAttribute("src") || "",
       listingIg: document.querySelector("#grid .logo-wrap img")?.getAttribute("src") || "",
+      listingSvg: Boolean(document.querySelector("#grid .logo-wrap svg")),
+      listingBadge: Boolean(document.querySelector("#grid .ig-3d-badge")),
       drawerIg: document.querySelector('.platform-btn[data-platform="instagram"] img')?.getAttribute("src") || "",
     };
   });
@@ -881,7 +897,9 @@ assert(deleted.ok, "cleanup created username failed");
   assert(icons.premium > 0, `premium logo naturalWidth ${icons.premium}`);
   assert(icons.cart > 0, `order logo naturalWidth ${icons.cart}`);
   assert(icons.headerSrc.includes("header-logo-gold.png"), "header logo src");
-  assert(icons.listingIg === "/instagram.svg", `listing cards should keep instagram logo, got ${icons.listingIg}`);
+  assert(icons.listingSvg, "listing cards should use inline Instagram camera SVG");
+  assert(icons.listingBadge, "listing cards should use 3D Instagram badge");
+  assert(!icons.listingIg, `listing cards should not load an external Instagram image, got ${icons.listingIg}`);
   assert(icons.drawerIg.includes("/assets/platforms/instagram.jpg"), "drawer instagram logo changed");
 
   const cards = page.locator("#grid .card");
@@ -962,6 +980,7 @@ assert(deleted.ok, "cleanup created username failed");
   const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("igusr_cart_v1") || "[]"));
   assert(kept.length === 3, "cart should stay intact after checkout cta path");
 
+  await page.waitForTimeout(450);
   await page.locator("#grid .card").first().click();
   await page.waitForSelector("#flipOverlay:not([hidden])");
   assert(await page.locator("#checkoutCartToggle").isVisible(), "single checkout cart toggle missing");
