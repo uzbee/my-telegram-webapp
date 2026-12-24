@@ -133,7 +133,8 @@ assert(!/premium-card[\s\S]*\$\d/.test(storefront.body), "premium cards should n
 assert(storefront.body.includes('id="intro"'), "storefront missing intro overlay");
 assert(storefront.body.includes("IGusr"), "storefront intro missing IGusr wordmark");
 assert(storefront.body.includes("Digital Product"), "storefront intro missing Digital Product subtitle");
-assert(storefront.body.includes('class="intro-lockup"'), "storefront intro missing lockup");
+assert(storefront.body.includes("intro-lockup"), "storefront intro missing lockup");
+assert(storefront.body.includes('id="introWavePath"'), "storefront intro missing liquid wave");
 assert(storefront.body.includes("/assets/igusr-logo.png"), "storefront missing intro logo");
 assert(storefront.body.includes("O‘tkazib yuborish"), "storefront missing skip button");
 assert(storefront.body.includes('id="adminTopBtn"'), "storefront missing owner admin button");

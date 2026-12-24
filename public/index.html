@@ -15,19 +15,38 @@
 </head>
 <body class="intro-active">
   <div class="intro" id="intro" aria-hidden="false">
+    <div class="intro-bubbles" aria-hidden="true">
+      <span class="intro-bubble"></span>
+      <span class="intro-bubble"></span>
+      <span class="intro-bubble"></span>
+      <span class="intro-bubble"></span>
+      <span class="intro-bubble"></span>
+    </div>
     <div class="intro-stage">
-      <div class="intro-glow"></div>
-      <div class="intro-lockup">
-        <img class="intro-logo" src="/assets/igusr-logo.png" alt="" />
-        <div class="intro-copy">
-          <p class="intro-name">IGusr</p>
-          <p class="intro-tag">Digital Product</p>
+      <div class="intro-card" id="introCard">
+        <div class="intro-card-glow" aria-hidden="true"></div>
+        <svg class="intro-wave" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <path id="introWavePath"></path>
+        </svg>
+        <div class="intro-lockup intro-lockup-light">
+          <span class="intro-logo-wrap">
+            <img class="intro-logo" src="/assets/igusr-logo.png" alt="" />
+          </span>
+          <div class="intro-copy">
+            <p class="intro-name">IGusr</p>
+            <p class="intro-tag">Digital Product</p>
+          </div>
+        </div>
+        <div class="intro-lockup intro-lockup-dark">
+          <span class="intro-logo-wrap">
+            <img class="intro-logo" src="/assets/igusr-logo.png" alt="" />
+          </span>
+          <div class="intro-copy">
+            <p class="intro-name">IGusr</p>
+            <p class="intro-tag">Digital Product</p>
+          </div>
         </div>
       </div>
-      <canvas class="intro-canvas" id="introCanvas"></canvas>
-      <div class="intro-shockwave"></div>
-      <div class="intro-shockwave-late"></div>
-      <div class="intro-flash"></div>
     </div>
     <button class="intro-skip" id="introSkip" type="button">O‘tkazib yuborish</button>
   </div>
