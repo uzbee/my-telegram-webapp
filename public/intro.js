@@ -11,8 +11,9 @@
   let raf = 0;
   let finished = false;
   let exploded = false;
-  const drips = [];
-  const shards = [];
+  let lastTick = started;
+  const sparks = [];
+  const arcs = [];
 
   function resizeCanvas() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -25,95 +26,112 @@
     return min + Math.random() * (max - min);
   }
 
-  function spawnSplatter() {
+  function spawnBurst() {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const cx = w / 2;
-    const cy = h * 0.48;
-    shards.length = 0;
-    drips.length = 0;
-    for (let i = 0; i < 70; i += 1) {
+    sparks.length = 0;
+    arcs.length = 0;
+    for (let i = 0; i < 120; i += 1) {
       const angle = rand(0, Math.PI * 2);
-      const dist = rand(20, Math.max(w, h) * 0.48);
-      shards.push({
-        x: cx + Math.cos(angle) * dist * 0.15,
-        y: cy + Math.sin(angle) * dist * 0.15,
-        vx: Math.cos(angle) * rand(40, 280),
-        vy: Math.sin(angle) * rand(40, 280),
-        r: rand(2, 16),
-        life: 1,
+      const speed = rand(220, 740);
+      sparks.push({
+        x: w / 2,
+        y: h * 0.48,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        size: rand(1.6, 4.2),
+        life: rand(0.55, 0.95),
+        hue: Math.random() > 0.28 ? "#ff3a3a" : "#ffe4e4",
       });
     }
-    for (let i = 0; i < 18; i += 1) {
-      drips.push({
-        x: rand(w * 0.08, w * 0.92),
-        y: rand(h * 0.12, h * 0.55),
-        r: rand(8, 22),
-        len: rand(18, 90),
-        speed: rand(18, 46),
+    for (let i = 0; i < 22; i += 1) {
+      const angle = (i / 18) * Math.PI * 2 + rand(-0.12, 0.12);
+      arcs.push({
+        angle,
+        dist: rand(18, 42),
+        speed: rand(280, 520),
+        length: rand(36, 92),
+        width: rand(2.0, 3.6),
+        life: rand(0.5, 0.82),
+        bend: rand(-0.35, 0.35),
       });
     }
   }
 
-  function drawSplatter(dt) {
+  function drawBurst(dt) {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    const cx = w / 2;
+    const cy = h * 0.48;
     ctx.clearRect(0, 0, w, h);
-    for (const drop of drips) {
-      drop.y += drop.speed * dt;
-      const grd = ctx.createRadialGradient(drop.x, drop.y, 1, drop.x, drop.y, drop.r);
-      grd.addColorStop(0, "#ff2a2a");
-      grd.addColorStop(0.45, "#dc1414");
-      grd.addColorStop(1, "#5c0000");
-      ctx.fillStyle = grd;
+
+    for (const spark of sparks) {
+      spark.x += spark.vx * dt;
+      spark.y += spark.vy * dt;
+      spark.vx *= 0.985;
+      spark.vy *= 0.985;
+      spark.life -= dt * 1.05;
+      if (spark.life <= 0) continue;
+      ctx.globalAlpha = Math.max(0, spark.life);
+      ctx.fillStyle = spark.hue;
+      ctx.shadowColor = "rgba(255, 48, 48, 0.85)";
+      ctx.shadowBlur = 12;
       ctx.beginPath();
-      ctx.ellipse(drop.x, drop.y, drop.r, drop.r * 0.82, 0, 0, Math.PI * 2);
+      ctx.arc(spark.x, spark.y, spark.size, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "rgba(255,255,255,0.28)";
-      ctx.beginPath();
-      ctx.ellipse(drop.x - drop.r * 0.25, drop.y - drop.r * 0.28, drop.r * 0.22, drop.r * 0.12, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#990000";
-      ctx.lineWidth = Math.max(2, drop.r * 0.28);
-      ctx.beginPath();
-      ctx.moveTo(drop.x, drop.y);
-      ctx.lineTo(drop.x, drop.y + drop.len);
-      ctx.stroke();
-      ctx.fillStyle = "#dc1414";
-      ctx.beginPath();
-      ctx.arc(drop.x, drop.y + drop.len, Math.max(2, drop.r * 0.22), 0, Math.PI * 2);
-      ctx.fill();
-    }
-    for (const shard of shards) {
-      shard.x += shard.vx * dt;
-      shard.y += shard.vy * dt;
-      shard.vy += 80 * dt;
-      shard.life -= dt * 0.35;
-      if (shard.life <= 0) continue;
-      ctx.globalAlpha = Math.max(0, shard.life);
-      ctx.fillStyle = shard.r > 9 ? "#dc1414" : "#ff2a2a";
-      ctx.beginPath();
-      ctx.arc(shard.x, shard.y, shard.r, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.shadowBlur = 0;
       ctx.globalAlpha = 1;
     }
-    for (let i = 0; i < 40; i += 1) {
-      ctx.fillStyle = "rgba(255, 42, 42, 0.35)";
-      ctx.fillRect(rand(0, w), rand(0, h), 1.2, 1.2);
+
+    for (const arc of arcs) {
+      arc.dist += arc.speed * dt;
+      arc.life -= dt * 1.15;
+      if (arc.life <= 0) continue;
+      const a0 = arc.angle - 0.08;
+      const a1 = arc.angle + 0.08 + arc.bend * 0.2;
+      const r = arc.dist;
+      ctx.globalAlpha = Math.max(0, arc.life);
+      ctx.strokeStyle = "rgba(255, 72, 72, 0.92)";
+      ctx.lineWidth = arc.width;
+      ctx.lineCap = "round";
+      ctx.shadowColor = "rgba(255, 40, 40, 0.8)";
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, a0, a1);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(arc.angle) * r, cy + Math.sin(arc.angle) * r);
+      ctx.lineTo(
+        cx + Math.cos(arc.angle + arc.bend) * (r + arc.length),
+        cy + Math.sin(arc.angle + arc.bend) * (r + arc.length),
+      );
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = 1;
     }
   }
 
   function setLogo(elapsed) {
     if (!logo) return;
-    const t = Math.min(1, elapsed / 2.8);
-    const swell = 0.32 + (1.9 - 0.32) * (t * t * (3 - 2 * t));
-    const pulse = 1 + Math.sin(elapsed * 9.5) * (0.025 + t * 0.03);
-    const jitter = elapsed > 2.1 ? Math.sin(elapsed * 48) * 1.6 : Math.sin(elapsed * 18) * 0.4;
-    const rotate = elapsed * 18;
-    const glow = elapsed > 2.1 ? 18 + (elapsed - 2.1) * 28 : 10 + t * 10;
-    logo.style.transform = `translate(-50%, -50%) scale(${swell * pulse}) rotate(${rotate}deg) translate(${jitter}px, ${-jitter * 0.4}px)`;
-    logo.style.filter = `drop-shadow(0 0 ${glow}px rgba(220, 20, 20, ${0.28 + t * 0.5}))`;
-    logo.style.opacity = elapsed >= 2.8 ? "0" : "1";
+    const t = Math.min(1, elapsed / 2.2);
+    const swell = 0.32 + (1.95 - 0.32) * (t * t * (3 - 2 * t));
+    const pulse = 1 + Math.sin(elapsed * 8.4) * (0.022 + t * 0.028);
+    const tense = elapsed >= 1.7;
+    const jitter = tense ? Math.sin(elapsed * 52) * 1.8 : Math.sin(elapsed * 16) * 0.35;
+    const rotate = elapsed * 16;
+    const glow = tense ? 16 + (elapsed - 1.7) * 36 : 10 + t * 12;
+    logo.style.transform = `translate(-50%, -50%) scale(${swell * pulse}) rotate(${rotate}deg) translate(${jitter}px, ${-jitter * 0.35}px)`;
+    logo.style.filter = `drop-shadow(0 0 ${glow}px rgba(220, 20, 20, ${0.28 + t * 0.55}))`;
+    logo.style.opacity = "1";
+  }
+
+  function burstLogo(elapsed) {
+    if (!logo) return;
+    const t = Math.min(1, (elapsed - 2.2) / 0.62);
+    const scale = 1.95 + t * 0.95;
+    logo.style.transform = `translate(-50%, -50%) scale(${scale}) rotate(${elapsed * 16}deg)`;
+    logo.style.filter = `drop-shadow(0 0 ${32 + t * 24}px rgba(255, 70, 70, ${0.85 - t * 0.45}))`;
+    logo.style.opacity = String(Math.max(0, 1 - t * 0.92));
   }
 
   function finish() {
@@ -132,32 +150,41 @@
   function fadeOut() {
     if (finished) return;
     intro.classList.add("is-leaving");
-    window.setTimeout(finish, reduceMotion ? 280 : 800);
+    intro.style.pointerEvents = "none";
+    document.body.classList.remove("intro-active");
+    window.setTimeout(finish, reduceMotion ? 280 : 600);
   }
 
   function tick(now) {
     if (finished) return;
     const elapsed = (now - started) / 1000;
+    const dt = Math.min(0.05, (now - lastTick) / 1000 || 1 / 60);
+    lastTick = now;
+
     if (reduceMotion) {
-      if (elapsed >= 0.7) intro.classList.add("is-word");
-      if (elapsed >= 2) fadeOut();
+      if (logo) {
+        logo.style.transform = "translate(-50%, -50%) scale(1)";
+        logo.style.opacity = elapsed < 0.9 ? "1" : String(Math.max(0, 1 - (elapsed - 0.9) / 0.4));
+      }
+      if (elapsed >= 1.15) fadeOut();
       else raf = requestAnimationFrame(tick);
       return;
     }
 
-    if (elapsed < 2.8) {
+    if (elapsed < 2.2) {
       intro.classList.add("is-swelling");
       setLogo(elapsed);
     } else if (!exploded) {
       exploded = true;
       intro.classList.add("is-burst");
-      if (logo) logo.style.opacity = "0";
-      spawnSplatter();
+      spawnBurst();
     }
 
-    if (elapsed >= 2.8) drawSplatter(1 / 60);
-    if (elapsed >= 3.5) intro.classList.add("is-word");
-    if (elapsed >= 6.2) {
+    if (elapsed >= 2.2 && elapsed < 2.9) {
+      burstLogo(elapsed);
+      drawBurst(dt);
+    }
+    if (elapsed >= 2.9) {
       fadeOut();
       return;
     }
@@ -172,5 +199,5 @@
   raf = requestAnimationFrame(tick);
   window.setTimeout(() => {
     if (!finished) finish();
-  }, reduceMotion ? 2300 : 7000);
+  }, reduceMotion ? 1400 : 3500);
 })();
