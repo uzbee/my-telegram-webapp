@@ -41,17 +41,33 @@ const modal = {
   closing: false,
 };
 
-const pointer = {
+const MOVE_LIMIT = 9;
+const HOLD_MS = 200;
+const SUPPRESS_MS = 400;
+
+const gesture = {
   id: null,
   startX: 0,
   startY: 0,
   startCard: null,
-  activeCard: null,
-  scrubbing: false,
-  dragged: false,
+  startScrollY: 0,
+  moved: false,
+  scrolled: false,
+  canceled: false,
+  zooming: false,
   holdTimer: 0,
-  suppressClick: false,
+  suppressUntil: 0,
+  container: null,
 };
+
+const backdropTap = {
+  active: false,
+  startX: 0,
+  startY: 0,
+};
+
+let lockedScrollY = 0;
+let scrollLockCount = 0;
 
 function applyTelegram() {
   if (!tg) return;
@@ -154,87 +170,137 @@ function magnifyAt(container, x, y) {
   return card;
 }
 
+function clicksSuppressed() {
+  return Date.now() < gesture.suppressUntil;
+}
+
+function suppressClicks() {
+  gesture.suppressUntil = Date.now() + SUPPRESS_MS;
+}
+
+function resetGesture(container) {
+  clearTimeout(gesture.holdTimer);
+  gesture.holdTimer = 0;
+  gesture.id = null;
+  gesture.startCard = null;
+  gesture.moved = false;
+  gesture.scrolled = false;
+  gesture.canceled = false;
+  gesture.zooming = false;
+  gesture.container = null;
+  if (container) clearMagnify(container);
+}
+
+function markScrollGesture() {
+  if (gesture.id == null) return;
+  gesture.scrolled = true;
+  gesture.moved = true;
+  gesture.zooming = false;
+  clearTimeout(gesture.holdTimer);
+  gesture.holdTimer = 0;
+  if (gesture.container) clearMagnify(gesture.container);
+  suppressClicks();
+}
+
 function bindMagnify(container) {
   container.addEventListener("pointerdown", (event) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     const card = event.target.closest(".card, .premium-card");
-    pointer.id = event.pointerId;
-    pointer.startX = event.clientX;
-    pointer.startY = event.clientY;
-    pointer.startCard = card;
-    pointer.activeCard = card;
-    pointer.scrubbing = event.pointerType !== "touch";
-    pointer.dragged = false;
-    pointer.suppressClick = false;
-    clearTimeout(pointer.holdTimer);
-    if (card) magnifyAt(container, event.clientX, event.clientY);
-    if (event.pointerType === "touch") {
-      pointer.holdTimer = window.setTimeout(() => {
-        pointer.scrubbing = true;
-        magnifyAt(container, pointer.startX, pointer.startY);
-      }, 100);
+    clearTimeout(gesture.holdTimer);
+    gesture.id = event.pointerId;
+    gesture.startX = event.clientX;
+    gesture.startY = event.clientY;
+    gesture.startCard = card;
+    gesture.startScrollY = window.scrollY;
+    gesture.moved = false;
+    gesture.scrolled = false;
+    gesture.canceled = false;
+    gesture.zooming = false;
+    gesture.container = container;
+    if (event.pointerType === "mouse" && card) magnifyAt(container, event.clientX, event.clientY);
+    if (event.pointerType !== "mouse") {
+      gesture.holdTimer = window.setTimeout(() => {
+        if (gesture.id == null || gesture.moved || gesture.scrolled || gesture.canceled) return;
+        gesture.zooming = true;
+        magnifyAt(container, gesture.startX, gesture.startY);
+      }, HOLD_MS);
     }
   });
 
   container.addEventListener("pointermove", (event) => {
-    if (event.pointerType === "mouse" && pointer.id == null) {
+    if (event.pointerType === "mouse" && gesture.id == null) {
       magnifyAt(container, event.clientX, event.clientY);
       return;
     }
-    if (pointer.id !== event.pointerId) return;
-    const dx = event.clientX - pointer.startX;
-    const dy = event.clientY - pointer.startY;
-    if (Math.hypot(dx, dy) > 10) pointer.dragged = true;
-    if (!pointer.scrubbing && event.pointerType === "touch") {
-      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
-        clearTimeout(pointer.holdTimer);
-        clearMagnify(container);
-        return;
-      }
-      if (Math.abs(dx) > 10) {
-        pointer.scrubbing = true;
-        clearTimeout(pointer.holdTimer);
-      } else {
-        return;
-      }
-    }
-    const card = magnifyAt(container, event.clientX, event.clientY);
-    if (card && pointer.startCard && card !== pointer.startCard) pointer.dragged = true;
-    pointer.activeCard = card;
-  });
+    if (gesture.id !== event.pointerId) return;
+    const dx = event.clientX - gesture.startX;
+    const dy = event.clientY - gesture.startY;
+    const distance = Math.hypot(dx, dy);
+    if (distance >= MOVE_LIMIT) gesture.moved = true;
 
-  const endPointer = (event) => {
-    if (pointer.id != null && event.pointerId !== pointer.id) return;
-    clearTimeout(pointer.holdTimer);
-    const tapCard = pointer.startCard;
-    const dragged = pointer.dragged;
-    const wasTouch = event.pointerType === "touch";
-    pointer.id = null;
-    pointer.scrubbing = false;
-    pointer.startCard = null;
-    if (event.pointerType !== "mouse") clearMagnify(container);
-    if (dragged) {
-      pointer.suppressClick = true;
-      window.setTimeout(() => {
-        pointer.suppressClick = false;
-      }, 280);
+    if (gesture.zooming) {
+      magnifyAt(container, event.clientX, event.clientY);
       return;
     }
-    if (wasTouch && tapCard && !flipOverlay.hidden) return;
-    if (wasTouch && tapCard) openFlip(tapCard.dataset.username, tapCard, tapCard.dataset.price);
+
+    if (gesture.moved && Math.abs(dy) >= Math.abs(dx)) {
+      markScrollGesture();
+      return;
+    }
+
+    if (gesture.moved && Math.abs(dx) > Math.abs(dy) && event.pointerType !== "mouse") {
+      gesture.zooming = true;
+      clearTimeout(gesture.holdTimer);
+      gesture.holdTimer = 0;
+      magnifyAt(container, event.clientX, event.clientY);
+    }
+  });
+
+  container.addEventListener("touchmove", (event) => {
+    if (gesture.zooming) event.preventDefault();
+  }, { passive: false });
+
+  const finishPointer = (event, canceled) => {
+    if (gesture.id != null && event.pointerId !== gesture.id) return;
+    const tapCard = gesture.startCard;
+    const blocked = canceled
+      || gesture.canceled
+      || gesture.moved
+      || gesture.scrolled
+      || gesture.zooming
+      || Math.abs(window.scrollY - gesture.startScrollY) > 1;
+    const wasTouch = event.pointerType !== "mouse";
+    resetGesture(container);
+    if (blocked) {
+      suppressClicks();
+      return;
+    }
+    if (wasTouch && tapCard && flipOverlay.hidden) {
+      openFlip(tapCard.dataset.username, tapCard, tapCard.dataset.price);
+      suppressClicks();
+    }
   };
 
-  container.addEventListener("pointerup", endPointer);
-  container.addEventListener("pointercancel", endPointer);
+  container.addEventListener("pointerup", (event) => finishPointer(event, false));
+  container.addEventListener("pointercancel", (event) => {
+    gesture.canceled = true;
+    finishPointer(event, true);
+  });
+  container.addEventListener("touchcancel", () => {
+    gesture.canceled = true;
+    resetGesture(container);
+    suppressClicks();
+  });
   container.addEventListener("pointerleave", (event) => {
-    if (event.pointerType === "mouse" && pointer.id == null) clearMagnify(container);
+    if (event.pointerType === "mouse" && gesture.id == null) clearMagnify(container);
   });
 
   container.addEventListener("click", (event) => {
     const card = event.target.closest(".card, .premium-card");
     if (!card) return;
-    if (pointer.suppressClick) {
+    if (clicksSuppressed()) {
       event.preventDefault();
+      event.stopPropagation();
       return;
     }
     if (event.pointerType === "touch") return;
@@ -295,6 +361,25 @@ function setFlipPrice(priceDisplay) {
   flipBackPrice.classList.toggle("hidden", !hasPrice);
 }
 
+function lockPageScroll() {
+  if (scrollLockCount === 0) {
+    lockedScrollY = window.scrollY;
+    document.body.style.top = `-${lockedScrollY}px`;
+    document.body.classList.add("modal-open");
+  }
+  scrollLockCount += 1;
+}
+
+function unlockPageScroll() {
+  scrollLockCount = Math.max(0, scrollLockCount - 1);
+  if (scrollLockCount > 0) return;
+  document.body.classList.remove("modal-open");
+  document.body.style.top = "";
+  window.scrollTo(0, lockedScrollY);
+  clearMagnify(grid);
+  clearMagnify(premiumGrid);
+}
+
 function openFlip(username, sourceEl, priceDisplay = "") {
   if (!username || modal.closing) return;
   modal.username = username;
@@ -303,9 +388,11 @@ function openFlip(username, sourceEl, priceDisplay = "") {
   flipBackName.textContent = `@${username}`;
   setFlipPrice(modal.priceDisplay);
   resetPaymentUi();
+  clearMagnify(grid);
+  clearMagnify(premiumGrid);
   flipOverlay.hidden = false;
-  document.body.classList.add("modal-open");
-  flipCard.classList.remove("is-open", "is-flipped", "is-closing");
+  lockPageScroll();
+  flipCard.classList.remove("is-open", "is-flipped", "is-closing", "is-settled");
 
   if (reduceMotion) {
     flipCard.classList.add("is-open", "is-flipped");
@@ -321,6 +408,7 @@ function openFlip(username, sourceEl, priceDisplay = "") {
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       flipCard.classList.add("is-open", "is-flipped");
+      window.setTimeout(() => flipCard.classList.add("is-settled"), 500);
     });
   });
 }
@@ -330,17 +418,17 @@ function closeFlip() {
   modal.closing = true;
   if (reduceMotion) {
     flipOverlay.hidden = true;
-    document.body.classList.remove("modal-open");
-    flipCard.classList.remove("is-open", "is-flipped");
+    unlockPageScroll();
+    flipCard.classList.remove("is-open", "is-flipped", "is-settled");
     modal.closing = false;
     return;
   }
   flipCard.classList.add("is-closing");
-  flipCard.classList.remove("is-flipped");
+  flipCard.classList.remove("is-flipped", "is-settled");
   window.setTimeout(() => {
     flipCard.classList.remove("is-open", "is-closing");
     flipOverlay.hidden = true;
-    document.body.classList.remove("modal-open");
+    unlockPageScroll();
     modal.closing = false;
   }, 420);
 }
@@ -351,6 +439,7 @@ function openPremium() {
   premiumView.style.setProperty("--py", `${rect.top + rect.height / 2}px`);
   premiumView.hidden = false;
   premiumView.setAttribute("aria-hidden", "false");
+  lockPageScroll();
   document.body.classList.add("premium-open");
   requestAnimationFrame(() => premiumView.classList.add("is-open"));
 }
@@ -361,6 +450,7 @@ function closePremium() {
     premiumView.hidden = true;
     premiumView.setAttribute("aria-hidden", "true");
     document.body.classList.remove("premium-open");
+    unlockPageScroll();
   };
   if (reduceMotion) done();
   else window.setTimeout(done, 520);
@@ -397,11 +487,12 @@ sortSelect.addEventListener("change", () => {
 loadMoreBtn.addEventListener("click", () => load({ reset: false }));
 
 window.addEventListener("scroll", () => {
+  markScrollGesture();
   if (state.loading || state.offset >= state.total) return;
   if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 240) {
     load({ reset: false });
   }
-});
+}, { passive: true });
 
 payGrid.addEventListener("click", (event) => {
   const button = event.target.closest(".pay-btn");
@@ -410,7 +501,24 @@ payGrid.addEventListener("click", (event) => {
 });
 copyBtn.addEventListener("click", copyPayment);
 document.getElementById("flipClose").addEventListener("click", closeFlip);
-document.getElementById("flipBackdrop").addEventListener("click", closeFlip);
+const flipBackdrop = document.getElementById("flipBackdrop");
+flipBackdrop.addEventListener("pointerdown", (event) => {
+  backdropTap.active = true;
+  backdropTap.startX = event.clientX;
+  backdropTap.startY = event.clientY;
+});
+flipBackdrop.addEventListener("pointerup", (event) => {
+  if (!backdropTap.active) return;
+  const distance = Math.hypot(event.clientX - backdropTap.startX, event.clientY - backdropTap.startY);
+  backdropTap.active = false;
+  if (distance < MOVE_LIMIT) closeFlip();
+});
+flipBackdrop.addEventListener("pointercancel", () => {
+  backdropTap.active = false;
+});
+flipBackdrop.addEventListener("click", (event) => {
+  event.preventDefault();
+});
 premiumFab.addEventListener("click", openPremium);
 document.getElementById("premiumClose").addEventListener("click", closePremium);
 document.getElementById("premiumCloseAlt").addEventListener("click", closePremium);
