@@ -23,6 +23,18 @@
 }
 .admin-item header { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .admin-item h3 { margin: 0; overflow-wrap: anywhere; color: var(--text); }
+.admin-badges { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.pin-badge {
+  border: 1px solid var(--accent-strong);
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.pin-hint { margin: -4px 0 10px; font-size: 0.82rem; }
 .admin-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .admin-fields label { display: grid; gap: 4px; font-size: 0.85rem; color: var(--muted); min-width: 0; }
 .admin-item input, .admin-item select, .admin-form input, .admin-form select {
@@ -80,11 +92,38 @@
   margin-top: 0.2rem;
 }
 .admin-bulk .admin-form,
-.admin-bulk #bulkPreview {
+.admin-bulk #bulkPreview,
+.admin-pay .pay-admin-list {
   padding: 12px;
 }
 .admin-bulk #bulkPreview { padding-top: 0; }
 .admin-bulk #bulkPreview p { margin: 0 0 8px; color: var(--muted); }
+.pay-admin-list { display: grid; gap: 10px; }
+.pay-admin-item {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+.pay-admin-item header { display: flex; align-items: center; gap: 8px; }
+.pay-admin-item header img { width: 28px; height: 28px; }
+.pay-admin-item header strong { color: var(--accent-strong); }
+.pay-admin-item label { display: grid; gap: 4px; color: var(--muted); min-width: 0; }
+.pay-admin-item input[type="text"],
+.pay-admin-item input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.pay-enabled { display: flex !important; align-items: center; gap: 8px; }
+.pay-enabled input { width: auto; }
 @media (min-width: 720px) {
   .grid-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }

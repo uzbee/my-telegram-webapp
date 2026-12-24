@@ -14,8 +14,9 @@ const logoutBtn = document.getElementById("logoutBtn");
 const adminList = document.getElementById("adminList");
 const adminMore = document.getElementById("adminMore");
 const adminCount = document.getElementById("adminCount");
+const payAdminList = document.getElementById("payAdminList");
 
-const state = { q: "", status: "", delivery: "", offset: 0, total: 0, items: [] };
+const state = { q: "", status: "", offset: 0, total: 0, items: [] };
 let bulkPayload = null;
 
 async function api(url, options = {}) {
@@ -45,32 +46,50 @@ function showAdmin() {
   loginError.classList.add("hidden");
 }
 
+function pinBadge(item) {
+  const rank = Number(item.pin_rank);
+  if (!Number.isInteger(rank) || rank <= 0) return "";
+  return `<span class="pin-badge">1-qator #${rank}</span>`;
+}
+
 function itemCard(item) {
   return `<article class="admin-item" data-id="${item.id}">
     <header>
       <h3>@${escapeHtml(item.username)}</h3>
-      <span class="badge">${item.status === "sold" ? "Sotilgan" : "Mavjud"}</span>
+      <div class="admin-badges">
+        ${pinBadge(item)}
+        <span class="badge">${item.status === "sold" ? "Sotilgan" : "Mavjud"}</span>
+      </div>
     </header>
     <div class="admin-fields">
       <label>Narx <input data-field="price" value="${escapeHtml(item.price)}" /></label>
       <label>Eski narx <input data-field="old_price" value="${escapeHtml(item.old_price ?? "")}" /></label>
-      <label>Yetkazib berish
-        <select data-field="delivery">
-          <option ${item.delivery === "Instant" ? "selected" : ""}>Instant</option>
-          <option ${item.delivery === "Manual" ? "selected" : ""}>Manual</option>
-        </select>
-      </label>
       <label>Holat
         <select data-field="status">
           <option value="available" ${item.status === "available" ? "selected" : ""}>Mavjud</option>
           <option value="sold" ${item.status === "sold" ? "selected" : ""}>Sotilgan</option>
         </select>
       </label>
+      <label>1-qator <input data-field="pin_rank" inputmode="numeric" placeholder="—" value="${escapeHtml(item.pin_rank ?? "")}" /></label>
     </div>
     <div class="admin-actions">
       <button class="contact save-btn" type="button">Saqlash</button>
       <button class="danger delete-btn" type="button">O‘chirish</button>
     </div>
+  </article>`;
+}
+
+function payCard(item) {
+  return `<article class="pay-admin-item" data-id="${escapeHtml(item.id)}">
+    <header>
+      <img src="${escapeHtml(item.logo)}" alt="" width="28" height="28" />
+      <strong>${escapeHtml(item.label)}</strong>
+    </header>
+    <label>Raqam <input data-field="value" value="${escapeHtml(item.value)}" maxlength="160" /></label>
+    <label>Izoh <input data-field="note" value="${escapeHtml(item.note)}" maxlength="240" /></label>
+    <label class="pay-enabled"><input data-field="enabled" type="checkbox" ${item.enabled ? "checked" : ""} /> Faol</label>
+    <button class="contact pay-save" type="button">Saqlash</button>
+    <p class="form-status hidden" data-status></p>
   </article>`;
 }
 
@@ -91,7 +110,6 @@ async function loadList(reset) {
   const params = new URLSearchParams({
     q: state.q,
     status: state.status,
-    delivery: state.delivery,
     sort: "az",
     limit: "40",
     offset: String(state.offset),
@@ -106,6 +124,17 @@ async function loadList(reset) {
   adminMore.classList.toggle("hidden", state.offset >= state.total);
 }
 
+async function loadPayments() {
+  const { res, data } = await api("/api/admin/payments");
+  if (res.status === 401) return showLogin();
+  payAdminList.innerHTML = (data.items || []).map(payCard).join("");
+}
+
+async function enterAdmin() {
+  showAdmin();
+  await Promise.all([loadList(true), loadPayments()]);
+}
+
 loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const password = document.getElementById("passwordInput").value;
@@ -117,8 +146,7 @@ loginForm.addEventListener("submit", async (event) => {
     showLogin("Parol noto‘g‘ri yoki panel hali sozlanmagan.");
     return;
   }
-  showAdmin();
-  await loadList(true);
+  await enterAdmin();
 });
 
 logoutBtn.addEventListener("click", async () => {
@@ -134,10 +162,6 @@ document.getElementById("adminStatus").addEventListener("change", (event) => {
   state.status = event.target.value;
   loadList(true);
 });
-document.getElementById("adminDelivery").addEventListener("change", (event) => {
-  state.delivery = event.target.value;
-  loadList(true);
-});
 adminMore.addEventListener("click", () => loadList(false));
 
 adminList.addEventListener("click", async (event) => {
@@ -148,11 +172,18 @@ adminList.addEventListener("click", async (event) => {
     const body = {
       price: card.querySelector('[data-field="price"]').value,
       old_price: card.querySelector('[data-field="old_price"]').value,
-      delivery: card.querySelector('[data-field="delivery"]').value,
       status: card.querySelector('[data-field="status"]').value,
+      pin_rank: card.querySelector('[data-field="pin_rank"]').value.trim(),
     };
-    const { res } = await api(`/api/admin/usernames/${id}`, { method: "PATCH", body: JSON.stringify(body) });
-    if (res.ok) event.target.textContent = "Saqlangan";
+    const { res, data } = await api(`/api/admin/usernames/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+    if (res.ok) {
+      event.target.textContent = "Saqlangan";
+      const header = card.querySelector(".admin-badges");
+      if (header) {
+        const statusBadge = header.querySelector(".badge");
+        header.innerHTML = `${pinBadge(data)}${statusBadge ? statusBadge.outerHTML : ""}`;
+      }
+    }
     setTimeout(() => { event.target.textContent = "Saqlash"; }, 1200);
   }
   if (event.target.classList.contains("delete-btn")) {
@@ -160,6 +191,24 @@ adminList.addEventListener("click", async (event) => {
     const { res } = await api(`/api/admin/usernames/${id}`, { method: "DELETE" });
     if (res.ok) card.remove();
   }
+});
+
+payAdminList.addEventListener("click", async (event) => {
+  if (!event.target.classList.contains("pay-save")) return;
+  const card = event.target.closest(".pay-admin-item");
+  if (!card) return;
+  const status = card.querySelector("[data-status]");
+  const { res } = await api(`/api/admin/payments/${card.dataset.id}`, {
+    method: "PUT",
+    body: JSON.stringify({
+      value: card.querySelector('[data-field="value"]').value,
+      note: card.querySelector('[data-field="note"]').value,
+      enabled: card.querySelector('[data-field="enabled"]').checked,
+    }),
+  });
+  status.classList.remove("hidden");
+  status.classList.toggle("error", !res.ok);
+  status.textContent = res.ok ? "Saqlandi." : "Saqlab bo‘lmadi. Qiymatni tekshiring.";
 });
 
 const addStatus = document.getElementById("addStatus");
@@ -174,13 +223,14 @@ document.getElementById("addForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = new FormData(event.target);
   const username = String(form.get("username") || "").trim().replace(/^@/, "");
+  const pinRank = String(form.get("pin_rank") || "").trim();
   const { res } = await api("/api/admin/usernames", {
     method: "POST",
     body: JSON.stringify({
       username: form.get("username"),
       price: form.get("price"),
       old_price: form.get("old_price"),
-      delivery: form.get("delivery"),
+      pin_rank: pinRank,
     }),
   });
   if (res.ok) {
@@ -244,13 +294,11 @@ async function tryTelegramLogin() {
 
 const session = await api("/api/admin/session");
 if (session.data.authenticated) {
-  showAdmin();
-  await loadList(true);
+  await enterAdmin();
 } else if (await tryTelegramLogin()) {
   const refreshed = await api("/api/admin/session");
   if (refreshed.data.authenticated) {
-    showAdmin();
-    await loadList(true);
+    await enterAdmin();
   } else if (!session.data.passwordConfigured) {
     showLogin("Admin panel ADMIN_PASSWORD o‘rnatilmaguncha yopiq.");
   } else {

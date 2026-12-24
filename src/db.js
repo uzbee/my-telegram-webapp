@@ -55,6 +55,41 @@ export async function exec(text) {
   sqlite.exec(text);
 }
 
+export async function withTransaction(fn) {
+  if (dialect === "postgres") {
+    const client = await pool.connect();
+    const txSql = async (text, params = []) => {
+      const result = await client.query(toPostgresPlaceholders(text), params);
+      return result.rows;
+    };
+    try {
+      await client.query("begin");
+      const result = await fn(txSql);
+      await client.query("commit");
+      return result;
+    } catch (error) {
+      try {
+        await client.query("rollback");
+      } catch {
+        // Keep the original failure.
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  sqlite.exec("begin");
+  try {
+    const result = await fn(sql);
+    sqlite.exec("commit");
+    return result;
+  } catch (error) {
+    sqlite.exec("rollback");
+    throw error;
+  }
+}
+
 async function migrate() {
   if (dialect === "postgres") {
     await exec(`
@@ -68,6 +103,7 @@ async function migrate() {
         old_price_display text,
         delivery text not null check (delivery in ('Instant', 'Manual')),
         status text not null default 'available' check (status in ('available', 'sold')),
+        pin_rank integer,
         created_at timestamptz not null default now(),
         updated_at timestamptz not null default now()
       );
@@ -90,7 +126,19 @@ async function migrate() {
         attempts integer not null default 0,
         window_started_at timestamptz not null default now()
       );
+      create table if not exists payment_methods (
+        id text primary key,
+        label text not null,
+        kind text not null,
+        value text not null,
+        note text not null default '',
+        logo text not null,
+        enabled integer not null default 1,
+        sort_order integer not null default 0,
+        updated_at text
+      );
     `);
+    await exec("alter table usernames add column if not exists pin_rank integer");
     return;
   }
 
@@ -105,6 +153,7 @@ async function migrate() {
       old_price_display text,
       delivery text not null check (delivery in ('Instant', 'Manual')),
       status text not null default 'available' check (status in ('available', 'sold')),
+      pin_rank integer,
       created_at text not null,
       updated_at text not null
     );
@@ -127,7 +176,23 @@ async function migrate() {
       attempts integer not null default 0,
       window_started_at text not null
     );
+    create table if not exists payment_methods (
+      id text primary key,
+      label text not null,
+      kind text not null,
+      value text not null,
+      note text not null default '',
+      logo text not null,
+      enabled integer not null default 1,
+      sort_order integer not null default 0,
+      updated_at text
+    );
   `);
+
+  const columns = await sql("select name from pragma_table_info('usernames')");
+  if (!columns.some((column) => column.name === "pin_rank")) {
+    await exec("alter table usernames add column pin_rank integer");
+  }
 }
 
 export function priceExpr() {

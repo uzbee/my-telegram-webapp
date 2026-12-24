@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 const base = process.env.BASE_URL || "http://127.0.0.1:3000";
 const password = process.env.ADMIN_PASSWORD || "";
@@ -27,13 +28,14 @@ async function text(path) {
 function assertPublicItem(item, label) {
   assert(item && typeof item === "object", `${label} missing`);
   assert(
-    Object.keys(item).sort().join(",") === "delivery,id,price,price_display,username",
+    Object.keys(item).sort().join(",") === "delivery,id,pinned,price,price_display,username",
     `${label} keys ${Object.keys(item).join(",")}`,
   );
   for (const key of PRIVATE_PRICE_KEYS) {
     assert(!(key in item), `${label} leaked ${key}`);
   }
   assert(item.price_display === `$${item.price}` || item.price_display.startsWith("$"), `${label} price_display`);
+  assert(typeof item.pinned === "boolean", `${label} pinned`);
 }
 
 async function collectPublicItems() {
@@ -140,12 +142,19 @@ const adminPage = await text("/admin");
 assert(adminPage.res.ok, "admin html failed");
 assert(!adminPage.body.includes('id="intro"'), "admin should not load intro overlay");
 assert(!adminPage.body.includes("/intro.js"), "admin should not load intro.js");
+assert(!adminPage.body.includes("Instant"), "admin should not show Instant");
+assert(!adminPage.body.includes("Manual"), "admin should not show Manual");
+assert(!adminPage.body.includes("Yetkazib berish"), "admin should not show delivery controls");
+assert(adminPage.body.includes("1-qator tartibi"), "admin missing pin rank field");
+assert(adminPage.body.includes("To‘lov rekvizitlari"), "admin missing payment requisites");
 const addFormAt = adminPage.body.indexOf('id="addForm"');
 const bulkFormAt = adminPage.body.indexOf('id="bulkForm"');
+const payAdminAt = adminPage.body.indexOf('id="payAdminList"');
 const adminSearchAt = adminPage.body.indexOf('id="adminSearch"');
 const adminListAt = adminPage.body.indexOf('id="adminList"');
 assert(addFormAt > 0 && addFormAt < bulkFormAt, "add form should sit above bulk pricing");
-assert(bulkFormAt < adminSearchAt && adminSearchAt < adminListAt, "search and list should follow bulk pricing");
+assert(bulkFormAt < payAdminAt && payAdminAt < adminSearchAt, "payment requisites should sit below bulk pricing");
+assert(adminSearchAt < adminListAt, "search and list should follow payment requisites");
 assert(adminPage.body.includes("<details class=\"toolbar admin-bulk\">"), "bulk pricing should be collapsible");
 assert(adminPage.body.includes('id="addStatus"'), "add form should have inline status");
 for (const id of [
@@ -157,18 +166,37 @@ for (const id of [
   "bulkConfirm",
   "adminSearch",
   "adminStatus",
-  "adminDelivery",
   "adminCount",
   "adminList",
   "adminMore",
+  "payAdminList",
 ]) {
   assert(adminPage.body.includes(`id="${id}"`), `admin missing #${id}`);
 }
+
+const publicPayments = await json("/api/payments");
+assert(publicPayments.res.ok, "public payments failed");
+assert(publicPayments.res.headers.get("cache-control") === "no-store", "payments should be no-store");
+assert(Array.isArray(publicPayments.data.items) && publicPayments.data.items.length === 6, "expected 6 payment methods");
+assert(publicPayments.data.items[0]?.id === "uzcard", "uzcard should be first");
+assert(publicPayments.data.items[0]?.value === "8600 1234 5678 0001", "uzcard default value");
+assert(publicPayments.data.items.every((item) => item.enabled === true), "public payments should be enabled");
+
+const unauthPayments = await fetch(`${base}/api/admin/payments`);
+assert(unauthPayments.status === 401, `unauth admin payments ${unauthPayments.status}`);
+const unauthPayPut = await fetch(`${base}/api/admin/payments/uzcard`, {
+  method: "PUT",
+  headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+  body: JSON.stringify({ value: "8600 0000 0000 0000" }),
+});
+assert(unauthPayPut.status === 401, `unauth payment put ${unauthPayPut.status}`);
 
 const storeJs = await text("/store.js");
 assert(storeJs.body.includes("price_display"), "store.js should read sale price_display");
 assert(storeJs.body.includes("Screenshot yuboraman."), "contact text missing");
 assert(storeJs.body.includes("modal.priceDisplay"), "telegram text should include sale price");
+assert(storeJs.body.includes("/api/payments"), "store.js should load payment methods from API");
+assert(storeJs.body.includes("window.PAYMENT_METHODS"), "store.js should keep payments.js fallback");
 
 const paymentsJs = await text("/payments.js");
 assert(paymentsJs.body.includes("8600 1234 5678 0001"), "demo uzcard missing");
@@ -226,6 +254,40 @@ async function waitForHealth(url) {
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
   throw new Error(`telegram test server did not start at ${url}`);
+}
+
+async function withSeedServer(dbPath, fn) {
+  const port = 3700 + Math.floor(Math.random() * 200);
+  const child = spawn(process.execPath, ["server.js"], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      DB_PATH: dbPath,
+      DATABASE_URL: "",
+      ADMIN_PASSWORD: "verify-local-test-password",
+      NODE_ENV: "test",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  child.stdout.on("data", (chunk) => {
+    output += chunk;
+  });
+  child.stderr.on("data", (chunk) => {
+    output += chunk;
+  });
+  const url = `http://127.0.0.1:${port}`;
+  try {
+    await waitForHealth(url);
+    await fn(url, () => output);
+  } catch (error) {
+    error.message = `${error.message}\n${output.slice(-800)}`;
+    throw error;
+  } finally {
+    child.kill("SIGTERM");
+    await new Promise((resolve) => child.once("exit", resolve));
+  }
 }
 
 async function withTelegramServer(env, fn) {
@@ -350,6 +412,31 @@ await withTelegramServer(
   },
 );
 
+{
+  const dir = mkdtempSync(path.join(tmpdir(), "seed-verify-"));
+  const dbPath = path.join(dir, "app.db");
+  await withSeedServer(dbPath, async (url, readOutput) => {
+    const health = await fetch(`${url}/api/health`).then((res) => res.json());
+    assert(health.total === 4648, `fresh seed total ${health.total}`);
+    assert(/seed: inserted \d+ rows in \d+ms/.test(readOutput()), `fresh seed log: ${readOutput()}`);
+  });
+  await withSeedServer(dbPath, async (_url, readOutput) => {
+    assert(readOutput().includes("seed: skipped (already seeded)"), `second boot log: ${readOutput()}`);
+  });
+  const db = new DatabaseSync(dbPath);
+  db.prepare("delete from app_kv where name = ?").run("seed_version");
+  const markup = db.prepare("select value from app_kv where name = ?").get("sale_markup_v1");
+  assert(markup?.value === "1", "preseeded db missing sale_markup_v1");
+  db.close();
+  await withSeedServer(dbPath, async (_url, readOutput) => {
+    assert(readOutput().includes("seed: skipped (already seeded)"), `preseeded skip log: ${readOutput()}`);
+  });
+  const marked = new DatabaseSync(dbPath);
+  const version = marked.prepare("select value from app_kv where name = ?").get("seed_version");
+  marked.close();
+  assert(version?.value === "ig4_v1", "preseeded db should set seed_version");
+}
+
 if (!password) {
   const login = await fetch(`${base}/api/admin/login`, {
     method: "POST",
@@ -419,5 +506,116 @@ const restored = await fetch(`${base}/api/admin/usernames/${original.id}`, {
 assert(restored.ok, "restore failed");
 const back = await json("/api/admin/usernames?q=hj6b", { headers: { cookie } });
 assert(back.data.items[0].price_display === "$66.22", "price not restored");
+
+const adminHeaders = {
+  "content-type": "application/json",
+  cookie,
+  "sec-fetch-site": "same-origin",
+};
+
+const adminPays = await json("/api/admin/payments", { headers: { cookie } });
+assert(adminPays.res.ok, "admin payments failed");
+assert(adminPays.data.items.length === 6, "admin should see 6 payment methods");
+const originalUzcard = adminPays.data.items.find((item) => item.id === "uzcard");
+assert(originalUzcard?.value, "admin uzcard missing");
+
+const badPay = await fetch(`${base}/api/admin/payments/uzcard`, {
+  method: "PUT",
+  headers: adminHeaders,
+  body: JSON.stringify({ value: "" }),
+});
+assert(badPay.status === 400, `empty payment value ${badPay.status}`);
+const missingPay = await fetch(`${base}/api/admin/payments/unknown`, {
+  method: "PUT",
+  headers: adminHeaders,
+  body: JSON.stringify({ value: "8600 1234 5678 0001" }),
+});
+assert(missingPay.status === 404, `unknown payment ${missingPay.status}`);
+
+const editedPay = await fetch(`${base}/api/admin/payments/uzcard`, {
+  method: "PUT",
+  headers: adminHeaders,
+  body: JSON.stringify({ note: "VERIFY NOTE", enabled: true }),
+});
+assert(editedPay.ok, "payment edit failed");
+const publicAfterPay = await json("/api/payments");
+assert(publicAfterPay.data.items.find((item) => item.id === "uzcard")?.note === "VERIFY NOTE", "public payments did not refresh");
+
+const disabledPay = await fetch(`${base}/api/admin/payments/humo`, {
+  method: "PUT",
+  headers: adminHeaders,
+  body: JSON.stringify({ enabled: false }),
+});
+assert(disabledPay.ok, "disable humo failed");
+const publicDisabled = await json("/api/payments");
+assert(!publicDisabled.data.items.some((item) => item.id === "humo"), "disabled humo still public");
+assert(publicDisabled.data.items.length === 5, "public payments should hide disabled");
+
+const restoredPay = await fetch(`${base}/api/admin/payments/uzcard`, {
+  method: "PUT",
+  headers: adminHeaders,
+  body: JSON.stringify({
+    label: originalUzcard.label,
+    value: originalUzcard.value,
+    note: originalUzcard.note,
+    enabled: true,
+    sort_order: originalUzcard.sort_order,
+  }),
+});
+assert(restoredPay.ok, "restore uzcard failed");
+const restoredHumo = await fetch(`${base}/api/admin/payments/humo`, {
+  method: "PUT",
+  headers: adminHeaders,
+  body: JSON.stringify({ enabled: true }),
+});
+assert(restoredHumo.ok, "restore humo failed");
+
+const lastPublic = await json("/api/usernames?sort=za&limit=1");
+const pinTarget = lastPublic.data.items[0];
+assert(pinTarget?.username, "missing last username for pin test");
+const pinAdmin = await json(`/api/admin/usernames?q=${encodeURIComponent(pinTarget.username)}`, { headers: { cookie } });
+const pinRow = pinAdmin.data.items.find((item) => item.username === pinTarget.username);
+assert(pinRow?.id, "admin pin target missing");
+
+const pinned = await fetch(`${base}/api/admin/usernames/${pinRow.id}`, {
+  method: "PATCH",
+  headers: adminHeaders,
+  body: JSON.stringify({ pin_rank: 1 }),
+});
+assert(pinned.ok, "pin update failed");
+const pinnedBody = await pinned.json();
+assert(pinnedBody.pin_rank === 1, "pin_rank not saved");
+const firstAz = await json("/api/usernames?sort=az&limit=4");
+assert(firstAz.data.items[0]?.username === pinTarget.username, `pinned item should lead az, got ${firstAz.data.items[0]?.username}`);
+assert(firstAz.data.items[0]?.pinned === true, "pinned flag missing");
+const pinnedFilter = await json("/api/admin/usernames?status=pinned&limit=10", { headers: { cookie } });
+assert(pinnedFilter.data.items.some((item) => item.username === pinTarget.username), "pinned filter missed item");
+
+const cleared = await fetch(`${base}/api/admin/usernames/${pinRow.id}`, {
+  method: "PATCH",
+  headers: adminHeaders,
+  body: JSON.stringify({ pin_rank: "" }),
+});
+assert(cleared.ok, "clear pin failed");
+const clearedBody = await cleared.json();
+assert(clearedBody.pin_rank == null, "pin_rank not cleared");
+const afterClear = await json("/api/usernames?sort=az&limit=1");
+assert(afterClear.data.items[0]?.username !== pinTarget.username || afterClear.data.items[0]?.pinned === false, "cleared pin still first");
+
+const created = await fetch(`${base}/api/admin/usernames`, {
+  method: "POST",
+  headers: adminHeaders,
+  body: JSON.stringify({ username: "zzq9", price: "66", pin_rank: 2 }),
+});
+assert(created.status === 201, `create pinned username ${created.status}`);
+const createdBody = await created.json();
+const createdAdmin = await json("/api/admin/usernames?q=zzq9", { headers: { cookie } });
+assert(createdAdmin.data.items[0]?.pin_rank === 2, "created pin_rank missing");
+assert(createdAdmin.data.items[0]?.delivery === "Manual", "omitted delivery should default to Manual");
+const deleted = await fetch(`${base}/api/admin/usernames/${createdBody.id}`, {
+  method: "DELETE",
+  headers: adminHeaders,
+});
+assert(deleted.ok, "cleanup created username failed");
 
 console.log("verify: all checks passed");

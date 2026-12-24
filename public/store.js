@@ -1,6 +1,6 @@
 const PAGE_SIZE = 48;
 const tg = window.Telegram?.WebApp;
-const PAYMENTS = window.PAYMENT_METHODS || [];
+let PAYMENTS = window.PAYMENT_METHODS || [];
 const PREMIUM_USERNAMES = window.PREMIUM_USERNAMES || ["o222", "77xx", "c77r"];
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -109,7 +109,9 @@ function escapeHtml(value) {
 }
 
 function cardHtml(item) {
-  return `<article class="card" data-username="${escapeHtml(item.username)}" data-price="${escapeHtml(item.price_display || "")}" tabindex="0" role="button">
+  const pinned = item.pinned === true;
+  return `<article class="card${pinned ? " is-pinned" : ""}" data-username="${escapeHtml(item.username)}" data-price="${escapeHtml(item.price_display || "")}" tabindex="0" role="button">
+    ${pinned ? '<span class="pin-dot" aria-hidden="true"></span>' : ""}
     <div class="logo-wrap"><img src="/instagram.svg" alt="" width="52" height="52" /></div>
     <h2 class="username">@${escapeHtml(item.username)}</h2>
     <p class="price">${escapeHtml(item.price_display || "")}</p>
@@ -339,6 +341,31 @@ function paymentById(id) {
   return PAYMENTS.find((item) => item.id === id) || null;
 }
 
+function renderPayButtons() {
+  if (!PAYMENTS.length) return;
+  payGrid.innerHTML = PAYMENTS.map((method) => `
+    <button class="pay-btn" type="button" data-pay="${escapeHtml(method.id)}">
+      <img src="${escapeHtml(method.logo)}" alt="" />
+      <span>${escapeHtml(method.label)}</span>
+    </button>
+  `).join("");
+}
+
+async function loadPayments() {
+  try {
+    const res = await fetch("/api/payments", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json().catch(() => ({}));
+    const items = Array.isArray(data?.items) ? data.items : [];
+    if (!items.length) return;
+    PAYMENTS = items;
+    renderPayButtons();
+  } catch {
+    PAYMENTS = window.PAYMENT_METHODS || PAYMENTS;
+    renderPayButtons();
+  }
+}
+
 function contactUrl(username, method) {
   const pay = method ? ` ${method.label} orqali` : "";
   const price = modal.priceDisplay ? ` (${modal.priceDisplay})` : "";
@@ -401,6 +428,7 @@ function unlockPageScroll() {
 
 function openFlip(username, sourceEl, priceDisplay = "") {
   if (!username || modal.closing) return;
+  loadPayments();
   modal.username = username;
   modal.priceDisplay = priceDisplay || "";
   flipFrontName.textContent = `@${username}`;
@@ -560,4 +588,5 @@ bindMagnify(grid);
 bindMagnify(premiumGrid);
 applyTelegram();
 revealOwnerAdminButton();
+loadPayments();
 load({ reset: true });

@@ -42,13 +42,12 @@
     <section class="hidden" id="adminApp">
       <section class="toolbar">
         <h2>Yangi username</h2>
+        <p class="muted pin-hint">A–Z tartibida 1-qator #1 do‘konda birinchi chiqadi.</p>
         <form id="addForm" class="admin-form grid-form">
           <label>Username <input name="username" required maxlength="30" /></label>
           <label>Narx <input name="price" required inputmode="decimal" /></label>
           <label>Eski narx <input name="old_price" inputmode="decimal" /></label>
-          <label>Yetkazib berish
-            <select name="delivery"><option>Instant</option><option>Manual</option></select>
-          </label>
+          <label>1-qator tartibi (ixtiyoriy) <input name="pin_rank" inputmode="numeric" placeholder="—" /></label>
           <button class="contact" type="submit">Qo‘shish</button>
         </form>
         <p class="form-status hidden" id="addStatus" role="status"></p>
@@ -76,6 +75,11 @@
         </div>
       </details>
 
+      <details class="toolbar admin-bulk admin-pay">
+        <summary>To‘lov rekvizitlari</summary>
+        <div id="payAdminList" class="pay-admin-list"></div>
+      </details>
+
       <section class="toolbar">
         <div class="filters">
           <label class="search grow">Qidiruv <input id="adminSearch" type="search" placeholder="Username..." /></label>
@@ -84,13 +88,7 @@
               <option value="">Barchasi</option>
               <option value="available">Mavjud</option>
               <option value="sold">Sotilgan</option>
-            </select>
-          </label>
-          <label class="sort">Yetkazib berish
-            <select id="adminDelivery">
-              <option value="">Barchasi</option>
-              <option value="Instant">Instant</option>
-              <option value="Manual">Manual</option>
+              <option value="pinned">1-qatordagilar</option>
             </select>
           </label>
         </div>

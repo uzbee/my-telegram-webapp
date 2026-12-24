@@ -1,10 +1,13 @@
 import { oldPriceTextExpr, priceExpr, priceTextExpr, sql } from "./db.js";
 import { decimalFromUnknown } from "./money.js";
 
+const PINNED_FIRST = `case when pin_rank is null or pin_rank <= 0 then 1 else 0 end asc,
+  case when pin_rank is null or pin_rank <= 0 then 0 else pin_rank end asc`;
+
 const SORTS = {
   price_asc: `${priceExpr()} asc, username_key asc`,
   price_desc: `${priceExpr()} desc, username_key asc`,
-  az: "username_key asc",
+  az: `${PINNED_FIRST}, username_key asc`,
   za: "username_key desc",
 };
 
@@ -15,6 +18,8 @@ export function parseListParams(query, includeSold) {
   const offsetRaw = Number(query.offset ?? 0);
   const requestedSort = String(query.sort ?? "az");
   const publicRequest = !includeSold;
+  const status = String(query.status ?? "");
+  const pinned = String(query.pinned ?? "") === "1" || status === "pinned";
   return {
     q: String(query.q ?? "").trim().slice(0, 32),
     min: publicRequest ? "" : String(query.min ?? ""),
@@ -23,7 +28,8 @@ export function parseListParams(query, includeSold) {
     sort: publicRequest
       ? (PUBLIC_SORTS.has(requestedSort) ? requestedSort : "az")
       : requestedSort,
-    status: String(query.status ?? ""),
+    status: pinned ? "" : status,
+    pinned,
     offset: Number.isFinite(offsetRaw) ? Math.max(0, Math.floor(offsetRaw)) : 0,
     limit: Number.isFinite(limitRaw) ? Math.min(60, Math.max(1, Math.floor(limitRaw))) : 48,
     includeSold,
@@ -39,6 +45,10 @@ export async function listUsernames(params) {
   } else if (params.status === "available" || params.status === "sold") {
     values.push(params.status);
     where.push("status = ?");
+  }
+
+  if (params.pinned) {
+    where.push("pin_rank is not null and pin_rank > 0");
   }
 
   if (params.q) {
@@ -70,7 +80,7 @@ export async function listUsernames(params) {
 
   const items = await sql(
     `select id, username, ${priceTextExpr()} as price, price_display,
-            ${oldPriceTextExpr()} as old_price, old_price_display, delivery, status
+            ${oldPriceTextExpr()} as old_price, old_price_display, delivery, status, pin_rank
      from usernames
      ${whereSql}
      order by ${orderSql}
@@ -84,6 +94,7 @@ export async function listUsernames(params) {
       id: Number(row.id),
       price: String(row.price),
       old_price: row.old_price == null ? null : String(row.old_price),
+      pin_rank: row.pin_rank == null || Number(row.pin_rank) <= 0 ? null : Number(row.pin_rank),
     })),
     total,
   };
@@ -96,5 +107,6 @@ export function publicItem(row) {
     price: row.price,
     price_display: row.price_display,
     delivery: row.delivery,
+    pinned: Number(row.pin_rank) > 0,
   };
 }

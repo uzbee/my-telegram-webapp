@@ -22,6 +22,7 @@ import {
 } from "./src/auth.js";
 import { dialect, initDb, nowIso, sql, storageInfo } from "./src/db.js";
 import { applyBulk, decimalFromUnknown, formatPriceDisplay } from "./src/money.js";
+import { PAYMENT_IDS } from "./src/paymentDefaults.js";
 import { listUsernames, parseListParams, publicItem } from "./src/query.js";
 import { seedUsernames } from "./src/seed.js";
 import {
@@ -56,6 +57,33 @@ function statusOk(value) {
   return value === "available" || value === "sold";
 }
 
+function parsePinRank(value) {
+  if (value === undefined) return { ok: true, omit: true };
+  if (value === null || value === "") return { ok: true, value: null };
+  const rank = Number(value);
+  if (!Number.isInteger(rank) || rank < 0 || rank > 9999) return { ok: false };
+  return { ok: true, value: rank <= 0 ? null : rank };
+}
+
+function paymentEnabled(value) {
+  if (value === true || value === 1 || value === "1") return 1;
+  if (value === false || value === 0 || value === "0") return 0;
+  return null;
+}
+
+function publicPayment(row) {
+  return {
+    id: row.id,
+    label: row.label,
+    kind: row.kind,
+    value: row.value,
+    note: row.note,
+    logo: row.logo,
+    enabled: Number(row.enabled) === 1,
+    sort_order: Number(row.sort_order),
+  };
+}
+
 async function nextId() {
   const row = (await sql("select coalesce(max(id), 0) as max_id from usernames"))[0];
   return Number(row?.max_id ?? 0) + 1;
@@ -63,7 +91,7 @@ async function nextId() {
 
 async function getById(id) {
   const rows = await sql(
-    `select id, username, username_key, price, price_display, old_price, old_price_display, delivery, status
+    `select id, username, username_key, price, price_display, old_price, old_price_display, delivery, status, pin_rank
      from usernames where id = ?`,
     [id],
   );
@@ -93,6 +121,17 @@ app.get("/api/usernames", async (req, res) => {
     offset: params.offset,
     limit: params.limit,
   });
+});
+
+app.get("/api/payments", async (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const rows = await sql(
+    `select id, label, kind, value, note, logo, enabled, sort_order
+     from payment_methods
+     where enabled = 1
+     order by sort_order asc, id asc`,
+  );
+  res.json({ items: rows.map(publicPayment) });
 });
 
 function telegramCheckPayload(initData) {
@@ -196,19 +235,21 @@ app.post("/api/admin/usernames", requireWriteOrigin, requireAdmin, async (req, r
   const oldPrice = req.body?.old_price === "" || req.body?.old_price == null
     ? null
     : decimalFromUnknown(req.body.old_price);
-  const delivery = req.body?.delivery ?? "Instant";
+  const delivery = req.body?.delivery == null || req.body?.delivery === "" ? "Manual" : req.body.delivery;
   const status = req.body?.status ?? "available";
-  if (!usernameOk(username) || !price || (req.body?.old_price && !oldPrice) || !deliveryOk(delivery) || !statusOk(status)) {
+  const pin = parsePinRank(req.body?.pin_rank);
+  if (!usernameOk(username) || !price || (req.body?.old_price && !oldPrice) || !deliveryOk(delivery) || !statusOk(status) || !pin.ok) {
     return res.status(400).json({ error: "invalid_input" });
   }
+  const pinRank = pin.omit ? null : pin.value;
   const existing = await sql("select id from usernames where username_key = ?", [username.toLowerCase()]);
   if (existing.length) return res.status(409).json({ error: "exists" });
   const id = dialect === "postgres" ? null : await nextId();
   const stamp = nowIso();
   if (dialect === "postgres") {
     const inserted = await sql(
-      `insert into usernames (username, username_key, price, price_display, old_price, old_price_display, delivery, status, created_at, updated_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `insert into usernames (username, username_key, price, price_display, old_price, old_price_display, delivery, status, pin_rank, created_at, updated_at)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        returning id`,
       [
         username,
@@ -219,6 +260,7 @@ app.post("/api/admin/usernames", requireWriteOrigin, requireAdmin, async (req, r
         oldPrice ? formatPriceDisplay(oldPrice) : null,
         delivery,
         status,
+        pinRank,
         stamp,
         stamp,
       ],
@@ -226,8 +268,8 @@ app.post("/api/admin/usernames", requireWriteOrigin, requireAdmin, async (req, r
     return res.status(201).json({ id: Number(inserted[0].id) });
   }
   await sql(
-    `insert into usernames (id, username, username_key, price, price_display, old_price, old_price_display, delivery, status, created_at, updated_at)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `insert into usernames (id, username, username_key, price, price_display, old_price, old_price_display, delivery, status, pin_rank, created_at, updated_at)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       username,
@@ -238,6 +280,7 @@ app.post("/api/admin/usernames", requireWriteOrigin, requireAdmin, async (req, r
       oldPrice ? formatPriceDisplay(oldPrice) : null,
       delivery,
       status,
+      pinRank,
       stamp,
       stamp,
     ],
@@ -257,11 +300,17 @@ app.patch("/api/admin/usernames/:id", requireWriteOrigin, requireAdmin, async (r
   if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "old_price")) {
     oldPrice = req.body.old_price === "" || req.body.old_price == null ? null : decimalFromUnknown(req.body.old_price);
   }
-  const delivery = req.body?.delivery ?? current.delivery;
+  const delivery = req.body?.delivery == null || req.body?.delivery === "" ? current.delivery : req.body.delivery;
   const status = req.body?.status ?? current.status;
-  if (!usernameOk(username) || !price || (oldPrice !== null && !decimalFromUnknown(oldPrice)) || !deliveryOk(delivery) || !statusOk(status)) {
+  const pin = parsePinRank(
+    Object.prototype.hasOwnProperty.call(req.body ?? {}, "pin_rank") ? req.body.pin_rank : undefined,
+  );
+  if (!usernameOk(username) || !price || (oldPrice !== null && !decimalFromUnknown(oldPrice)) || !deliveryOk(delivery) || !statusOk(status) || !pin.ok) {
     return res.status(400).json({ error: "invalid_input" });
   }
+  const pinRank = pin.omit
+    ? (current.pin_rank == null || Number(current.pin_rank) <= 0 ? null : Number(current.pin_rank))
+    : pin.value;
   const clash = await sql("select id from usernames where username_key = ? and id <> ?", [
     username.toLowerCase(),
     id,
@@ -271,7 +320,7 @@ app.patch("/api/admin/usernames/:id", requireWriteOrigin, requireAdmin, async (r
   await sql(
     `update usernames
      set username = ?, username_key = ?, price = ?, price_display = ?, old_price = ?, old_price_display = ?,
-         delivery = ?, status = ?, updated_at = ?
+         delivery = ?, status = ?, pin_rank = ?, updated_at = ?
      where id = ?`,
     [
       username,
@@ -282,6 +331,7 @@ app.patch("/api/admin/usernames/:id", requireWriteOrigin, requireAdmin, async (r
       oldPrice ? formatPriceDisplay(oldPrice) : null,
       delivery,
       status,
+      pinRank,
       nowIso(),
       id,
     ],
@@ -296,7 +346,56 @@ app.patch("/api/admin/usernames/:id", requireWriteOrigin, requireAdmin, async (r
     old_price_display: updated.old_price_display,
     delivery: updated.delivery,
     status: updated.status,
+    pin_rank: updated.pin_rank == null || Number(updated.pin_rank) <= 0 ? null : Number(updated.pin_rank),
   });
+});
+
+app.get("/api/admin/payments", requireAdmin, async (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const rows = await sql(
+    `select id, label, kind, value, note, logo, enabled, sort_order
+     from payment_methods
+     order by sort_order asc, id asc`,
+  );
+  res.json({ items: rows.map(publicPayment) });
+});
+
+app.put("/api/admin/payments/:id", requireWriteOrigin, requireAdmin, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = String(req.params.id || "");
+  if (!PAYMENT_IDS.has(id)) return res.status(404).json({ error: "not_found" });
+  const current = (await sql(
+    "select id, label, kind, value, note, logo, enabled, sort_order from payment_methods where id = ?",
+    [id],
+  ))[0];
+  if (!current) return res.status(404).json({ error: "not_found" });
+
+  const label = req.body?.label == null ? current.label : String(req.body.label).trim();
+  const value = req.body?.value == null ? current.value : String(req.body.value).trim();
+  const note = req.body?.note == null ? current.note : String(req.body.note);
+  const enabled = req.body?.enabled == null ? Number(current.enabled) : paymentEnabled(req.body.enabled);
+  const sortOrder = req.body?.sort_order == null ? Number(current.sort_order) : Number(req.body.sort_order);
+  if (
+    label.length < 1 || label.length > 40
+    || value.length < 1 || value.length > 160
+    || note.length > 240
+    || enabled == null
+    || !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 999
+  ) {
+    return res.status(400).json({ error: "invalid_input" });
+  }
+
+  await sql(
+    `update payment_methods
+     set label = ?, value = ?, note = ?, enabled = ?, sort_order = ?, updated_at = ?
+     where id = ?`,
+    [label, value, note, enabled, sortOrder, nowIso(), id],
+  );
+  const updated = (await sql(
+    "select id, label, kind, value, note, logo, enabled, sort_order from payment_methods where id = ?",
+    [id],
+  ))[0];
+  res.json(publicPayment(updated));
 });
 
 app.delete("/api/admin/usernames/:id", requireWriteOrigin, requireAdmin, async (req, res) => {
