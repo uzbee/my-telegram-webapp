@@ -607,8 +607,10 @@ body.modal-open, body.premium-open {
   background: linear-gradient(115deg, transparent 35%, rgba(255,255,255,0.16) 50%, transparent 65%);
   animation: sheen 5.5s ease-in-out infinite;
 }
-.premium-card img, .premium-card h3 { position: relative; z-index: 1; }
+.premium-card img, .premium-card h3, .premium-card .premium-price, .premium-card .premium-fallback { position: relative; z-index: 1; }
 .premium-card h3 { margin: 0; font-size: 1rem; }
+.premium-price { margin: 0; color: #fff6cc; font-weight: 800; font-size: 0.92rem; }
+.premium-fallback { margin: 0; color: var(--muted); font-size: 0.72rem; font-weight: 700; }
 .premium-card.is-near { transform: scale(1.04); z-index: 2; }
 .premium-card.is-hot, .premium-card:hover {
   transform: translateY(-5px) scale(1.12);

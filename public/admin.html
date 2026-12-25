@@ -13,18 +13,21 @@
   <link rel="stylesheet" href="/admin.css" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
-<body>
+<body class="admin-mode">
   <div class="page admin-page">
-    <header class="top">
+    <header class="top admin-top">
       <div class="brand">
         <img src="/instagram.svg" alt="" width="36" height="36" />
         <div>
-          <h1>Admin panel</h1>
-          <p>Narxlar va e’lonlarni boshqarish</p>
+          <div class="admin-title-row">
+            <h1>Admin panel</h1>
+            <span class="admin-mode-badge" id="adminModeBadge">ADMIN REJIMI</span>
+          </div>
+          <p>Kartochkani bosing — tahrirlash oynasi ochiladi</p>
         </div>
       </div>
       <div class="admin-top-actions">
-        <a class="theme-toggle" href="/">Do‘kon</a>
+        <a class="buyer-view-btn" id="buyerViewBtn" href="/">Xaridor ko‘rinishi</a>
         <button class="theme-toggle hidden" id="logoutBtn" type="button">Chiqish</button>
       </div>
     </header>
@@ -40,20 +43,27 @@
     </section>
 
     <section class="hidden" id="adminApp">
-      <section class="toolbar">
+      <div class="admin-toolbar-row">
+        <button class="admin-tool-btn" id="toggleAddBtn" type="button">+ Yangi username</button>
+        <button class="admin-tool-btn" id="toggleBulkBtn" type="button">Ommaviy narx</button>
+        <button class="admin-tool-btn" id="togglePayBtn" type="button">To‘lov rekvizitlari</button>
+      </div>
+
+      <section class="toolbar hidden" id="addPanel">
         <h2>Yangi username</h2>
-        <p class="muted pin-hint">A–Z tartibida 1-qator #1 do‘konda birinchi chiqadi.</p>
+        <p class="muted pin-hint">A–Z tartibida 1-qator #1 do‘konda birinchi chiqadi. Premium uchun narx ixtiyoriy.</p>
         <form id="addForm" class="admin-form grid-form">
           <label>Username <input name="username" required maxlength="30" /></label>
-          <label>Narx <input name="price" required inputmode="decimal" /></label>
+          <label>Narx <input name="price" inputmode="decimal" placeholder="Premium uchun bo‘sh qoldirish mumkin" /></label>
           <label>Eski narx <input name="old_price" inputmode="decimal" /></label>
           <label>1-qator tartibi (ixtiyoriy) <input name="pin_rank" inputmode="numeric" placeholder="—" /></label>
+          <label class="admin-check"><input name="is_premium" type="checkbox" /> Premium</label>
           <button class="contact" type="submit">Qo‘shish</button>
         </form>
         <p class="form-status hidden" id="addStatus" role="status"></p>
       </section>
 
-      <details class="toolbar admin-bulk">
+      <details class="toolbar admin-bulk" id="bulkPanel">
         <summary>Ommaviy narx yangilash</summary>
         <form id="bulkForm" class="admin-form grid-form">
           <label>Min narx <input name="min" required inputmode="decimal" /></label>
@@ -75,31 +85,86 @@
         </div>
       </details>
 
-      <details class="toolbar admin-bulk admin-pay">
+      <details class="toolbar admin-bulk admin-pay" id="payPanel">
         <summary>To‘lov rekvizitlari</summary>
         <div id="payAdminList" class="pay-admin-list"></div>
       </details>
 
-      <section class="toolbar">
+      <section class="toolbar admin-filters">
+        <div class="admin-tabs" id="adminTabs" role="tablist" aria-label="Katalog filtri">
+          <button class="admin-tab is-active" type="button" data-tab="all" role="tab" aria-selected="true">Barchasi</button>
+          <button class="admin-tab" type="button" data-tab="4" role="tab" aria-selected="false">4L</button>
+          <button class="admin-tab" type="button" data-tab="3" role="tab" aria-selected="false">3L</button>
+          <button class="admin-tab" type="button" data-tab="premium" role="tab" aria-selected="false">Premium</button>
+        </div>
         <div class="filters">
           <label class="search grow">Qidiruv <input id="adminSearch" type="search" placeholder="Username..." /></label>
           <label class="sort">Holat
             <select id="adminStatus">
               <option value="">Barchasi</option>
-              <option value="available">Mavjud</option>
+              <option value="available">Sotuvda</option>
               <option value="sold">Sotilgan</option>
               <option value="pinned">1-qatordagilar</option>
             </select>
           </label>
         </div>
-        <p class="count" id="adminCount"></p>
+        <div class="pattern-row admin-pattern-row" id="adminPatternRow" role="group" aria-label="Username turi">
+          <button class="pattern-btn" type="button" data-pattern="L" aria-label="Faqat harflar" title="Faqat harflar">L</button>
+          <button class="pattern-btn" type="button" data-pattern="N" aria-label="Faqat raqamlar" title="Faqat raqamlar">N</button>
+          <button class="pattern-btn" type="button" data-pattern="M" aria-label="Aralash" title="Aralash">M</button>
+          <button class="pattern-btn" type="button" data-pattern="NL" aria-label="1 harf + 3 raqam" title="1 harf + 3 raqam">NL</button>
+        </div>
+        <div class="admin-count-row">
+          <p class="count" id="adminCount"></p>
+          <p class="count" id="adminPinCount">Pinlanganlar: 0</p>
+        </div>
       </section>
 
-      <div class="admin-list" id="adminList"></div>
+      <div class="admin-grid" id="adminList"></div>
       <div class="more-wrap">
         <button class="more hidden" id="adminMore" type="button">Ko‘proq yuklash</button>
       </div>
     </section>
+  </div>
+
+  <div class="admin-edit-sheet" id="editSheet" hidden>
+    <div class="admin-edit-panel" role="dialog" aria-modal="true" aria-labelledby="editSheetTitle">
+      <header class="admin-edit-head">
+        <h2 id="editSheetTitle">Tahrirlash</h2>
+        <button class="admin-edit-close" id="editClose" type="button" aria-label="Yopish">×</button>
+      </header>
+      <form id="editForm" class="admin-form">
+        <label>Username <input id="editUsername" name="username" required maxlength="30" autocomplete="off" /></label>
+        <label>Narx ($) <input id="editPrice" name="price" inputmode="decimal" placeholder="Bo‘sh = Kelishuv" /></label>
+        <label>Eski narx / was ($) <input id="editOldPrice" name="old_price" inputmode="decimal" /></label>
+        <label class="admin-switch">
+          <span>Premium</span>
+          <input id="editPremium" name="is_premium" type="checkbox" />
+        </label>
+        <label class="admin-switch">
+          <span>1-qator (Pin)</span>
+          <input id="editPinToggle" type="checkbox" />
+        </label>
+        <label>pin_rank <input id="editPinRank" name="pin_rank" inputmode="numeric" placeholder="1, 2, 3..." /></label>
+        <div class="admin-status-toggle" role="group" aria-label="Holat">
+          <span>Holat</span>
+          <div class="admin-status-btns">
+            <button class="admin-status-btn is-active" id="editStatusAvailable" type="button" data-status="available">Sotuvda</button>
+            <button class="admin-status-btn" id="editStatusSold" type="button" data-status="sold">Sotilgan</button>
+          </div>
+        </div>
+        <p class="form-status hidden" id="editStatusMsg" role="status"></p>
+        <div class="admin-edit-actions">
+          <button class="contact" id="editSave" type="submit">Saqlash</button>
+          <button class="danger" id="editDelete" type="button">O‘chirish</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="admin-undo-toast hidden" id="undoToast" role="status">
+    <span id="undoToastText">Saqlangan</span>
+    <button id="undoToastBtn" type="button">Bekor qilish</button>
   </div>
   <script type="module" src="/admin.js"></script>
 </body>

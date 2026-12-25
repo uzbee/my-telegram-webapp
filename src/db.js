@@ -97,13 +97,14 @@ async function migrate() {
         id bigserial primary key,
         username text not null,
         username_key text not null unique,
-        price numeric(12,3) not null,
+        price numeric(12,3),
         price_display text not null,
         old_price numeric(12,3),
         old_price_display text,
         delivery text not null check (delivery in ('Instant', 'Manual')),
         status text not null default 'available' check (status in ('available', 'sold')),
         pin_rank integer,
+        is_premium boolean not null default false,
         created_at timestamptz not null default now(),
         updated_at timestamptz not null default now()
       );
@@ -139,6 +140,9 @@ async function migrate() {
       );
     `);
     await exec("alter table usernames add column if not exists pin_rank integer");
+    await exec("alter table usernames add column if not exists is_premium boolean not null default false");
+    await exec("alter table usernames alter column price drop not null");
+    await exec("create index if not exists usernames_premium_idx on usernames (is_premium)");
     return;
   }
 
@@ -147,13 +151,14 @@ async function migrate() {
       id integer primary key,
       username text not null,
       username_key text not null unique,
-      price text not null,
+      price text,
       price_display text not null,
       old_price text,
       old_price_display text,
       delivery text not null check (delivery in ('Instant', 'Manual')),
       status text not null default 'available' check (status in ('available', 'sold')),
       pin_rank integer,
+      is_premium integer not null default 0,
       created_at text not null,
       updated_at text not null
     );
@@ -189,14 +194,75 @@ async function migrate() {
     );
   `);
 
-  const columns = await sql("select name from pragma_table_info('usernames')");
+  const columns = await sql("select name, \"notnull\" as not_null from pragma_table_info('usernames')");
   if (!columns.some((column) => column.name === "pin_rank")) {
     await exec("alter table usernames add column pin_rank integer");
   }
+  if (!columns.some((column) => column.name === "is_premium")) {
+    await exec("alter table usernames add column is_premium integer not null default 0");
+  }
+  const priceColumn = columns.find((column) => column.name === "price");
+  if (priceColumn && Number(priceColumn.not_null) === 1) {
+    await rebuildSqliteUsernamesNullablePrice();
+  }
+  await exec("create index if not exists usernames_premium_idx on usernames (is_premium)");
+}
+
+async function rebuildSqliteUsernamesNullablePrice() {
+  await exec(`
+    create table usernames_nullable_price (
+      id integer primary key,
+      username text not null,
+      username_key text not null unique,
+      price text,
+      price_display text not null,
+      old_price text,
+      old_price_display text,
+      delivery text not null check (delivery in ('Instant', 'Manual')),
+      status text not null default 'available' check (status in ('available', 'sold')),
+      pin_rank integer,
+      is_premium integer not null default 0,
+      created_at text not null,
+      updated_at text not null
+    );
+    insert into usernames_nullable_price (
+      id, username, username_key, price, price_display, old_price, old_price_display,
+      delivery, status, pin_rank, is_premium, created_at, updated_at
+    )
+    select
+      id, username, username_key, price, price_display, old_price, old_price_display,
+      delivery, status, pin_rank, coalesce(is_premium, 0), created_at, updated_at
+    from usernames;
+    drop table usernames;
+    alter table usernames_nullable_price rename to usernames;
+    create index if not exists usernames_price_idx on usernames (price);
+    create index if not exists usernames_status_idx on usernames (status);
+    create index if not exists usernames_premium_idx on usernames (is_premium);
+  `);
 }
 
 export function priceExpr() {
   return dialect === "postgres" ? "price::numeric" : "cast(price as real)";
+}
+
+export function unpricedExpr() {
+  return dialect === "postgres"
+    ? "case when price is null then 1 else 0 end"
+    : "case when price is null or trim(price) = '' then 1 else 0 end";
+}
+
+export function pricedClause() {
+  return dialect === "postgres"
+    ? "price is not null"
+    : "price is not null and trim(price) <> ''";
+}
+
+export function premiumFlag(value) {
+  return dialect === "postgres" ? Boolean(value) : (value ? 1 : 0);
+}
+
+export function isPremiumValue(value) {
+  return value === true || value === 1 || value === "1" || value === "t" || value === "true";
 }
 
 export function priceTextExpr() {

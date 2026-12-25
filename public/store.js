@@ -1,8 +1,8 @@
 const PAGE_SIZE = 48;
 const tg = window.Telegram?.WebApp;
 let PAYMENTS = window.PAYMENT_METHODS || [];
-const PREMIUM_USERNAMES = window.PREMIUM_USERNAMES || ["o222", "77xx", "c77r"];
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const UNPRICED_LABEL = "Kelishuv";
 
 const state = {
   q: "",
@@ -169,7 +169,7 @@ function cardHtml(item) {
         <button class="cart-toggle" type="button" aria-label="${inCart ? "Savatdan o‘chirish" : "Savatga qo‘shish"}">${inCart ? "✓" : "+"}</button>
         <span class="logo-wrap ig-3d-badge">${IG_CAMERA_SVG}</span>
         <h2 class="username">@${escapeHtml(item.username)}</h2>
-        <p class="price">${escapeHtml(item.price_display || "")}</p>
+        <p class="price">${escapeHtml(item.price_display || UNPRICED_LABEL)}</p>
         <span class="card-hold-progress" aria-hidden="true"></span>
       </span>
     </span>
@@ -815,8 +815,11 @@ function shortValue(value) {
   return `${text.slice(0, 10)}…${text.slice(-6)}`;
 }
 
+let payScrollLock = 0;
+
 function renderPayButtons() {
   if (!PAYMENTS.length || !payCarousel) return;
+  payScrollLock += 1;
   payCarousel.innerHTML = PAYMENTS.map((method) => `
     <article class="pay-slide" data-pay="${escapeHtml(method.id)}">
       <img src="${escapeHtml(method.logo)}" alt="" />
@@ -830,6 +833,15 @@ function renderPayButtons() {
       <button type="button" data-index="${index}" aria-label="${escapeHtml(method.label)}"></button>
     `).join("");
   }
+  if (modal.method) {
+    const index = Math.max(0, PAYMENTS.findIndex((item) => item.id === modal.method.id));
+    payDots?.querySelectorAll("button").forEach((dot, dotIndex) => {
+      dot.classList.toggle("is-active", dotIndex === index);
+    });
+  }
+  requestAnimationFrame(() => {
+    payScrollLock = Math.max(0, payScrollLock - 1);
+  });
 }
 
 async function loadPayments() {
@@ -841,6 +853,21 @@ async function loadPayments() {
     if (!items.length) return;
     PAYMENTS = items;
     renderPayButtons();
+    if (!flipOverlay.hidden) {
+      requestAnimationFrame(() => {
+        const method = paymentById(modal.method?.id) || PAYMENTS[0];
+        if (!method || !payCarousel) return;
+        modal.method = method;
+        syncCheckout(method);
+        const slide = payCarousel.querySelector(`[data-pay="${method.id}"]`);
+        if (!slide) return;
+        payScrollLock += 1;
+        payCarousel.scrollTo({ left: Math.max(0, slide.offsetLeft - 18), behavior: "auto" });
+        requestAnimationFrame(() => {
+          payScrollLock = Math.max(0, payScrollLock - 1);
+        });
+      });
+    }
   } catch {
     PAYMENTS = window.PAYMENT_METHODS || PAYMENTS;
     renderPayButtons();
@@ -998,6 +1025,11 @@ function closeFlip() {
   modal.closing = false;
 }
 
+function premiumPriceLabel(item) {
+  if (item?.price) return item.price_display || `$${item.price}`;
+  return UNPRICED_LABEL;
+}
+
 function openPremium() {
   state.category = "premium";
   syncDrawerActive();
@@ -1009,6 +1041,7 @@ function openPremium() {
   lockPageScroll();
   document.body.classList.add("premium-open");
   requestAnimationFrame(() => premiumView.classList.add("is-open"));
+  loadPremiumCards();
 }
 
 function closePremium() {
@@ -1027,13 +1060,39 @@ function closePremium() {
   else window.setTimeout(done, 520);
 }
 
-function renderPremiumCards() {
-  premiumGrid.innerHTML = PREMIUM_USERNAMES.map((username) => `
-    <article class="premium-card" data-username="${escapeHtml(username)}" tabindex="0" role="button">
+function renderPremiumCards(items = []) {
+  premiumGrid.innerHTML = items.map((item) => {
+    const priceLabel = premiumPriceLabel(item);
+    const fallback = item.price ? "" : `<p class="premium-fallback">@CAbror</p>`;
+    return `
+    <article class="premium-card" data-username="${escapeHtml(item.username)}" data-price="${escapeHtml(priceLabel)}" data-price-raw="${escapeHtml(item.price || "")}" tabindex="0" role="button">
       <img src="/premium-crown.svg" alt="" width="42" height="42" />
-      <h3>@${escapeHtml(username)}</h3>
+      <h3>@${escapeHtml(item.username)}</h3>
+      <p class="premium-price">${escapeHtml(priceLabel)}</p>
+      ${fallback}
     </article>
-  `).join("");
+  `;
+  }).join("");
+}
+
+async function loadPremiumCards() {
+  try {
+    const items = [];
+    let offset = 0;
+    let total = 0;
+    do {
+      const res = await fetch(`/api/usernames?premium=1&limit=60&offset=${offset}&sort=az`, { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      const page = Array.isArray(data?.items) ? data.items : [];
+      total = Number(data?.total ?? 0);
+      items.push(...page);
+      offset += page.length;
+      if (!page.length) break;
+    } while (offset < total);
+    renderPremiumCards(items);
+  } catch {
+    renderPremiumCards([]);
+  }
 }
 
 let toastTimer = 0;
@@ -1082,6 +1141,7 @@ window.addEventListener("scroll", () => {
 }, { passive: true });
 
 payCarousel?.addEventListener("scroll", () => {
+  if (payScrollLock) return;
   const id = activeSlideId();
   if (id && id !== modal.method?.id) selectPayment(id, false);
 }, { passive: true });
@@ -1207,7 +1267,7 @@ document.getElementById("soonBack").addEventListener("click", () => {
 
 cart = readCart();
 refreshCartUi();
-renderPremiumCards();
+loadPremiumCards();
 bindMagnify(grid);
 bindMagnify(premiumGrid);
 applyTelegram();

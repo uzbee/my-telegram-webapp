@@ -49,4 +49,3 @@ window.PAYMENT_METHODS = [
   },
 ];
 
-window.PREMIUM_USERNAMES = ["o222", "77xx", "c77r"];

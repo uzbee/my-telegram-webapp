@@ -164,6 +164,7 @@ async function runViewport(viewport) {
   await withPage(viewport, async (page) => {
     await page.click("#premiumFab");
     await page.waitForSelector("#premiumView.is-open");
+    await page.waitForSelector('.premium-card[data-username="o222"]');
     await page.waitForTimeout(700);
     const start = await cardCenter(page, '.premium-card[data-username="o222"]');
     await swipe(page, start, 0, -160);
@@ -175,7 +176,7 @@ async function runViewport(viewport) {
     const opened = await modalState(page);
     assert(!opened.hidden, `${label} premium tap did not open modal`);
     assert(opened.title === "@o222", `${label} premium modal title ${opened.title}`);
-    assert(!opened.price, `${label} premium modal invented a price`);
+    assert(opened.price === "Kelishuv" || !opened.price, `${label} premium modal price ${opened.price}`);
   });
 
   console.log(`touch-gestures: ${label} passed`);

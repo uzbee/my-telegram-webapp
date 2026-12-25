@@ -1,12 +1,12 @@
-import { dialect, oldPriceTextExpr, priceExpr, priceTextExpr, sql } from "./db.js";
-import { decimalFromUnknown } from "./money.js";
+import { dialect, isPremiumValue, oldPriceTextExpr, priceExpr, priceTextExpr, sql, unpricedExpr } from "./db.js";
+import { decimalFromUnknown, displayPrice, isUnpriced } from "./money.js";
 
 const PINNED_FIRST = `case when pin_rank is null or pin_rank <= 0 then 1 else 0 end asc,
   case when pin_rank is null or pin_rank <= 0 then 0 else pin_rank end asc`;
 
 const SORTS = {
-  price_asc: `${priceExpr()} asc, username_key asc`,
-  price_desc: `${priceExpr()} desc, username_key asc`,
+  price_asc: `${unpricedExpr()} asc, ${priceExpr()} asc, username_key asc`,
+  price_desc: `${unpricedExpr()} asc, ${priceExpr()} desc, username_key asc`,
   az: `${PINNED_FIRST}, username_key asc`,
   za: "username_key desc",
 };
@@ -45,6 +45,7 @@ export function parseListParams(query, includeSold) {
   const pinned = String(query.pinned ?? "") === "1" || status === "pinned";
   const lenRaw = String(query.len ?? "");
   const patternRaw = String(query.pattern ?? "").toUpperCase();
+  const premium = String(query.premium ?? "") === "1" || String(query.cat ?? "") === "premium";
   return {
     q: String(query.q ?? "").trim().slice(0, 32),
     min: publicRequest ? "" : String(query.min ?? ""),
@@ -55,7 +56,8 @@ export function parseListParams(query, includeSold) {
       : requestedSort,
     status: pinned ? "" : status,
     pinned,
-    len: lenRaw === "3" || lenRaw === "4" ? Number(lenRaw) : 0,
+    premium,
+    len: premium ? 0 : (lenRaw === "3" || lenRaw === "4" ? Number(lenRaw) : 0),
     pattern: ["L", "N", "M", "NL"].includes(patternRaw) ? patternRaw : "",
     offset: Number.isFinite(offsetRaw) ? Math.max(0, Math.floor(offsetRaw)) : 0,
     limit: Number.isFinite(limitRaw) ? Math.min(60, Math.max(1, Math.floor(limitRaw))) : 48,
@@ -78,6 +80,10 @@ export async function listUsernames(params) {
     where.push("pin_rank is not null and pin_rank > 0");
   }
 
+  if (params.premium) {
+    where.push(dialect === "postgres" ? "is_premium = true" : "is_premium = 1");
+  }
+
   const lengthExpr = dialect === "postgres" ? "char_length(username_key)" : "length(username_key)";
   if (params.len === 3) {
     where.push(`${lengthExpr} = 3`);
@@ -97,12 +103,12 @@ export async function listUsernames(params) {
   const min = decimalFromUnknown(params.min);
   if (min) {
     values.push(min);
-    where.push(`${priceExpr()} >= ?`);
+    where.push(`price is not null and ${priceExpr()} >= ?`);
   }
   const max = decimalFromUnknown(params.max);
   if (max) {
     values.push(max);
-    where.push(`${priceExpr()} <= ?`);
+    where.push(`price is not null and ${priceExpr()} <= ?`);
   }
 
   if (params.delivery === "Instant" || params.delivery === "Manual") {
@@ -118,7 +124,7 @@ export async function listUsernames(params) {
 
   const items = await sql(
     `select id, username, ${priceTextExpr()} as price, price_display,
-            ${oldPriceTextExpr()} as old_price, old_price_display, delivery, status, pin_rank
+            ${oldPriceTextExpr()} as old_price, old_price_display, delivery, status, pin_rank, is_premium
      from usernames
      ${whereSql}
      order by ${orderSql}
@@ -127,24 +133,43 @@ export async function listUsernames(params) {
   );
 
   return {
-    items: items.map((row) => ({
-      ...row,
-      id: Number(row.id),
-      price: String(row.price),
-      old_price: row.old_price == null ? null : String(row.old_price),
-      pin_rank: row.pin_rank == null || Number(row.pin_rank) <= 0 ? null : Number(row.pin_rank),
-    })),
+    items: items.map((row) => serializeUsername(row)),
     total,
   };
 }
 
-export function publicItem(row) {
+export function serializeUsername(row) {
+  const unpriced = isUnpriced(row.price);
   return {
-    id: row.id,
+    id: Number(row.id),
     username: row.username,
-    price: row.price,
-    price_display: row.price_display,
+    price: unpriced ? "" : String(row.price),
+    price_display: displayPrice(unpriced ? null : row.price, row.price_display),
+    old_price: row.old_price == null ? null : String(row.old_price),
+    old_price_display: row.old_price_display ?? null,
     delivery: row.delivery,
-    pinned: Number(row.pin_rank) > 0,
+    status: row.status,
+    pin_rank: row.pin_rank == null || Number(row.pin_rank) <= 0 ? null : Number(row.pin_rank),
+    is_premium: isPremiumValue(row.is_premium),
   };
+}
+
+export function publicItem(row) {
+  const item = serializeUsername(row);
+  return {
+    id: item.id,
+    username: item.username,
+    price: item.price,
+    price_display: item.price_display,
+    delivery: item.delivery,
+    pinned: Number(row.pin_rank) > 0,
+    is_premium: item.is_premium,
+  };
+}
+
+export async function pinnedCount() {
+  const row = (await sql(
+    "select count(*) as count from usernames where pin_rank is not null and pin_rank > 0",
+  ))[0];
+  return Number(row?.count ?? 0);
 }

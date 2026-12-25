@@ -29,14 +29,19 @@ async function text(path) {
 function assertPublicItem(item, label) {
   assert(item && typeof item === "object", `${label} missing`);
   assert(
-    Object.keys(item).sort().join(",") === "delivery,id,pinned,price,price_display,username",
+    Object.keys(item).sort().join(",") === "delivery,id,is_premium,pinned,price,price_display,username",
     `${label} keys ${Object.keys(item).join(",")}`,
   );
   for (const key of PRIVATE_PRICE_KEYS) {
     assert(!(key in item), `${label} leaked ${key}`);
   }
-  assert(item.price_display === `$${item.price}` || item.price_display.startsWith("$"), `${label} price_display`);
+  if (!item.price) {
+    assert(item.price_display === "Kelishuv", `${label} unpriced display ${item.price_display}`);
+  } else {
+    assert(item.price_display === `$${item.price}` || item.price_display.startsWith("$"), `${label} price_display`);
+  }
   assert(typeof item.pinned === "boolean", `${label} pinned`);
+  assert(typeof item.is_premium === "boolean", `${label} is_premium`);
 }
 
 async function collectPublicItems() {
@@ -57,18 +62,18 @@ async function collectPublicItems() {
 const health = await json("/api/health");
 assert(health.res.status === 200, `health status ${health.res.status}`);
 assert(health.data.ok === true, "health not ok");
-assert(health.data.total === 4648, `expected 4648, got ${health.data.total}`);
+assert(health.data.total === 4651, `expected 4651, got ${health.data.total}`);
 
 const all = await json("/api/usernames?limit=60&offset=0&sort=az");
 assert(all.res.ok, "list failed");
-assert(all.data.total === 4648, `storefront total ${all.data.total}`);
+assert(all.data.total === 4651, `storefront total ${all.data.total}`);
 assert(all.data.items.length === 48 || all.data.items.length === 60, "page size");
 all.data.items.forEach((item, index) => assertPublicItem(item, `list item ${index}`));
 
 const catalog = await collectPublicItems();
-assert(catalog.total === 4648, `catalog total ${catalog.total}`);
-assert(catalog.items.length === 4648, `catalog length ${catalog.items.length}`);
-const prices = catalog.items.map((item) => Number(item.price));
+assert(catalog.total === 4651, `catalog total ${catalog.total}`);
+assert(catalog.items.length === 4651, `catalog length ${catalog.items.length}`);
+const prices = catalog.items.filter((item) => item.price).map((item) => Number(item.price));
 assert(Math.min(...prices) === 65, `min price ${Math.min(...prices)}`);
 assert(Math.max(...prices) === 190, `max price ${Math.max(...prices)}`);
 
@@ -94,7 +99,7 @@ assertPublicItem(long.data.items[0], "lq3m");
 assert(long.data.items[0].price_display === "$72.749", "lq3m sale price $72.749");
 
 const range = await json("/api/usernames?min=25&max=50&limit=60");
-assert(range.data.total === 4648, `public min/max should be ignored, got ${range.data.total}`);
+assert(range.data.total === 4651, `public min/max should be ignored, got ${range.data.total}`);
 range.data.items.forEach((item, index) => assertPublicItem(item, `range item ${index}`));
 
 const instant = await json("/api/usernames?delivery=Instant&limit=20");
@@ -127,10 +132,10 @@ assert(storefront.body.includes("Mastercard"), "storefront missing Mastercard");
 assert(storefront.body.includes("BTC"), "storefront missing BTC");
 assert(storefront.body.includes("USDT"), "storefront missing USDT");
 assert(storefront.body.includes("max=1 soat"), "storefront missing payment warning");
-assert(storefront.body.includes("o222"), "storefront missing premium o222");
-assert(storefront.body.includes("77xx"), "storefront missing premium 77xx");
-assert(storefront.body.includes("c77r"), "storefront missing premium c77r");
-assert(!/premium-card[\s\S]*\$\d/.test(storefront.body), "premium cards should not invent prices");
+assert(storefront.body.includes('id="premiumGrid"'), "storefront missing premium grid");
+assert(!storefront.body.includes('data-username="o222"'), "storefront should not hardcode premium o222");
+assert(!storefront.body.includes('data-username="77xx"'), "storefront should not hardcode premium 77xx");
+assert(!storefront.body.includes('data-username="c77r"'), "storefront should not hardcode premium c77r");
 assert(storefront.body.includes('id="intro"'), "storefront missing intro overlay");
 assert(storefront.body.includes("IGusr"), "storefront intro missing IGusr wordmark");
 assert(storefront.body.includes("Digital Product"), "storefront intro missing Digital Product subtitle");
@@ -181,6 +186,13 @@ assert(!adminPage.body.includes("Manual"), "admin should not show Manual");
 assert(!adminPage.body.includes("Yetkazib berish"), "admin should not show delivery controls");
 assert(adminPage.body.includes("1-qator tartibi"), "admin missing pin rank field");
 assert(adminPage.body.includes("To‘lov rekvizitlari"), "admin missing payment requisites");
+assert(adminPage.body.includes("ADMIN REJIMI"), "admin missing ADMIN REJIMI badge");
+assert(adminPage.body.includes("Xaridor ko‘rinishi"), "admin missing buyer view button");
+assert(adminPage.body.includes('data-tab="premium"'), "admin missing Premium tab");
+assert(adminPage.body.includes('id="adminPinCount"'), "admin missing pin counter");
+assert(adminPage.body.includes('id="editSheet"'), "admin missing edit sheet");
+assert(adminPage.body.includes("Bekor qilish"), "admin missing undo button");
+assert(!adminPage.body.includes("Saqlash</button>\n      <button class=\"danger delete-btn\""), "admin should not keep inline card editors");
 const addFormAt = adminPage.body.indexOf('id="addForm"');
 const bulkFormAt = adminPage.body.indexOf('id="bulkForm"');
 const payAdminAt = adminPage.body.indexOf('id="payAdminList"');
@@ -189,7 +201,7 @@ const adminListAt = adminPage.body.indexOf('id="adminList"');
 assert(addFormAt > 0 && addFormAt < bulkFormAt, "add form should sit above bulk pricing");
 assert(bulkFormAt < payAdminAt && payAdminAt < adminSearchAt, "payment requisites should sit below bulk pricing");
 assert(adminSearchAt < adminListAt, "search and list should follow payment requisites");
-assert(adminPage.body.includes("<details class=\"toolbar admin-bulk\">"), "bulk pricing should be collapsible");
+assert(adminPage.body.includes("<details class=\"toolbar admin-bulk\""), "bulk pricing should be collapsible");
 assert(adminPage.body.includes('id="addStatus"'), "add form should have inline status");
 for (const id of [
   "addForm",
@@ -231,6 +243,8 @@ assert(storeJs.body.includes("Screenshot yuboraman."), "contact text missing");
 assert(storeJs.body.includes("modal.priceDisplay"), "telegram text should include sale price");
 assert(storeJs.body.includes("/api/payments"), "store.js should load payment methods from API");
 assert(storeJs.body.includes("window.PAYMENT_METHODS"), "store.js should keep payments.js fallback");
+assert(storeJs.body.includes("premium=1"), "store.js should load premium usernames from API");
+assert(!storeJs.body.includes('["o222", "77xx", "c77r"]'), "store.js should not hardcode premium handles");
 assert(storeJs.body.includes("igusr_cart_v1"), "store.js should persist cart in localStorage");
 assert(!storeJs.body.includes("reserv"), "store.js should not add reservation logic");
 
@@ -260,6 +274,36 @@ assert(unauth.status === 401, `unauth write ${unauth.status}`);
 
 const unauthList = await fetch(`${base}/api/admin/usernames`);
 assert(unauthList.status === 401, `unauth admin list ${unauthList.status}`);
+const unauthCreate = await fetch(`${base}/api/admin/usernames`, {
+  method: "POST",
+  headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+  body: JSON.stringify({ username: "nope1", price: "10" }),
+});
+assert(unauthCreate.status === 401, `unauth create ${unauthCreate.status}`);
+const unauthDelete = await fetch(`${base}/api/admin/usernames/1`, {
+  method: "DELETE",
+  headers: { "sec-fetch-site": "same-origin" },
+});
+assert(unauthDelete.status === 401, `unauth delete ${unauthDelete.status}`);
+
+const premiumPublic = await json("/api/usernames?premium=1&limit=60&sort=az");
+assert(premiumPublic.res.ok, "public premium list failed");
+assert(premiumPublic.data.total === 3, `premium total ${premiumPublic.data.total}`);
+const premiumNames = premiumPublic.data.items.map((item) => item.username).sort();
+assert(premiumNames.join(",") === "77xx,c77r,o222", `premium names ${premiumNames.join(",")}`);
+premiumPublic.data.items.forEach((item, index) => {
+  assertPublicItem(item, `premium item ${index}`);
+  assert(item.is_premium === true, `${item.username} should be premium`);
+});
+const localC77r = premiumPublic.data.items.find((item) => item.username === "c77r");
+assert(localC77r, "c77r missing from premium list");
+const fourL = await json("/api/usernames?q=c77r&len=4");
+assert(fourL.data.items.some((item) => item.username === "c77r"), "c77r should remain visible in 4L");
+const threeLPremium = await json("/api/usernames?premium=1&len=3");
+assert(threeLPremium.data.total === 3, "premium filter should ignore len and keep 3/4-char premium handles");
+const cheapAfterPremium = await json("/api/usernames?sort=price_asc&limit=5");
+assert(cheapAfterPremium.data.items.every((item) => item.price), "unpriced premium should not lead price_asc");
+assert(Number(cheapAfterPremium.data.items[0].price) === 65, `cheapest after premium seed ${cheapAfterPremium.data.items[0].price}`);
 
 function signInitData(fields, token) {
   const params = new URLSearchParams();
@@ -461,7 +505,7 @@ await withTelegramServer(
   const dbPath = path.join(dir, "app.db");
   await withSeedServer(dbPath, async (url, readOutput) => {
     const health = await fetch(`${url}/api/health`).then((res) => res.json());
-    assert(health.total === 4648, `fresh seed total ${health.total}`);
+    assert(health.total === 4651, `fresh seed total ${health.total}`);
     assert(/seed: inserted \d+ rows in \d+ms/.test(readOutput()), `fresh seed log: ${readOutput()}`);
   });
   await withSeedServer(dbPath, async (_url, readOutput) => {
@@ -479,6 +523,57 @@ await withTelegramServer(
   const version = marked.prepare("select value from app_kv where name = ?").get("seed_version");
   marked.close();
   assert(version?.value === "ig4_v1", "preseeded db should set seed_version");
+}
+
+{
+  const dir = mkdtempSync(path.join(tmpdir(), "premium-seed-"));
+  const dbPath = path.join(dir, "app.db");
+  const seedDb = new DatabaseSync(dbPath);
+  seedDb.exec(`
+    create table usernames (
+      id integer primary key,
+      username text not null,
+      username_key text not null unique,
+      price text not null,
+      price_display text not null,
+      old_price text,
+      old_price_display text,
+      delivery text not null,
+      status text not null default 'available',
+      pin_rank integer,
+      created_at text not null,
+      updated_at text not null
+    );
+    create table app_kv (name text primary key, value text not null);
+    insert into app_kv (name, value) values ('seed_version', 'ig4_v1');
+    insert into app_kv (name, value) values ('sale_markup_v1', '1');
+    insert into usernames (
+      id, username, username_key, price, price_display, delivery, status, created_at, updated_at
+    ) values (6204, 'c77r', 'c77r', '600', '$600', 'Instant', 'available', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+  `);
+  seedDb.close();
+
+  await withSeedServer(dbPath, async (url) => {
+    const premium = await fetch(`${url}/api/usernames?premium=1&limit=10`).then((res) => res.json());
+    const c77r = premium.items.find((item) => item.username === "c77r");
+    const o222 = premium.items.find((item) => item.username === "o222");
+    const xx = premium.items.find((item) => item.username === "77xx");
+    assert(c77r?.price === "600" && c77r.price_display === "$600", `existing c77r price overwritten: ${c77r?.price_display}`);
+    assert(c77r?.is_premium === true, "existing c77r should be marked premium");
+    assert(o222 && !o222.price && o222.price_display === "Kelishuv", "o222 should seed unpriced");
+    assert(xx && !xx.price && xx.price_display === "Kelishuv", "77xx should seed unpriced");
+  });
+
+  const afterSeed = new DatabaseSync(dbPath);
+  afterSeed.prepare("update usernames set is_premium = 0 where username_key = ?").run("o222");
+  afterSeed.close();
+  await withSeedServer(dbPath, async (url, readOutput) => {
+    assert(readOutput().includes("premium seed: skipped (already seeded)"), `premium reseeding: ${readOutput()}`);
+    const premium = await fetch(`${url}/api/usernames?premium=1&limit=10`).then((res) => res.json());
+    assert(!premium.items.some((item) => item.username === "o222"), "unmarked o222 should stay unmarked after restart");
+    const c77r = await fetch(`${url}/api/usernames?q=c77r`).then((res) => res.json());
+    assert(c77r.items[0]?.price_display === "$600", "c77r price should persist across restart");
+  });
 }
 
 if (!password) {
@@ -710,12 +805,14 @@ assert(deleted.ok, "cleanup created username failed");
   assert(scrolledBox.height >= 600, `scrolled checkout height ${scrolledBox.height}`);
 
   await page.locator('#payDots button[data-index="1"]').click();
-  await page.waitForFunction(() => document.getElementById("receiptMethod").textContent === "Humo");
+  await page.waitForFunction(() => document.getElementById("receiptMethod").textContent === "Humo"
+    && document.querySelector('#payDots button[data-index="1"]')?.classList.contains("is-active"));
   assert(await page.locator("#receiptValue").textContent(), "humo rekvizit missing");
   assert(await page.locator('#payDots button[data-index="1"]').evaluate((node) => node.classList.contains("is-active")), "humo dot inactive");
 
   await page.locator('#payDots button[data-index="4"]').click();
-  await page.waitForFunction(() => ["BTC", "USDT"].includes(document.getElementById("receiptMethod").textContent));
+  await page.waitForFunction(() => ["BTC", "USDT"].includes(document.getElementById("receiptMethod").textContent)
+    && document.querySelector("#payDots button.is-active")?.getAttribute("data-index") === "4");
   const lateMethod = await page.locator("#receiptMethod").textContent();
   assert(lateMethod === "BTC" || lateMethod === "USDT", `late method ${lateMethod}`);
   assert(await page.locator('#payDots button.is-active').getAttribute("data-index") === "4", "late dot inactive");
@@ -796,9 +893,9 @@ assert(deleted.ok, "cleanup created username failed");
         const digits = String(counts[pattern]).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
         assert(shown?.includes(digits), `${pattern} count ${shown} expected ${digits}`);
         await page.click(`.pattern-btn[data-pattern="${pattern}"]`);
-        await page.waitForFunction(() => (document.getElementById("resultCount")?.textContent || "").includes("4 648"));
+        await page.waitForFunction(() => (document.getElementById("resultCount")?.textContent || "").includes("4 651"));
       }
-      assert(allCount?.includes("4 648"), "default count");
+      assert(allCount?.includes("4 651"), "default count");
 
       for (let i = 0; i < 8; i += 1) {
         await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
