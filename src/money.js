@@ -1,8 +1,20 @@
+export const UNPRICED_LABEL = "Kelishuv";
+
 export function decimalFromUnknown(value) {
   if (value === null || value === undefined || value === "") return null;
   const raw = String(value).trim().replace(/^\$/, "").replace(",", ".");
   if (!/^\d+(\.\d{1,3})?$/.test(raw)) return null;
   return normalizeDecimal(raw);
+}
+
+export function isUnpriced(price) {
+  return price === null || price === undefined || String(price).trim() === "";
+}
+
+export function displayPrice(price, priceDisplay) {
+  if (isUnpriced(price)) return UNPRICED_LABEL;
+  if (priceDisplay && String(priceDisplay).trim()) return String(priceDisplay);
+  return formatPriceDisplay(price);
 }
 
 export function normalizeDecimal(raw) {

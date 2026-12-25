@@ -20,11 +20,11 @@ import {
   sessionIsValid,
   setSessionCookie,
 } from "./src/auth.js";
-import { dialect, initDb, nowIso, sql, storageInfo } from "./src/db.js";
-import { applyBulk, decimalFromUnknown, formatPriceDisplay } from "./src/money.js";
+import { dialect, initDb, isPremiumValue, nowIso, premiumFlag, pricedClause, sql, storageInfo } from "./src/db.js";
+import { applyBulk, decimalFromUnknown, displayPrice, formatPriceDisplay, isUnpriced, UNPRICED_LABEL } from "./src/money.js";
 import { PAYMENT_IDS } from "./src/paymentDefaults.js";
-import { listUsernames, parseListParams, publicItem } from "./src/query.js";
-import { seedUsernames } from "./src/seed.js";
+import { listUsernames, parseListParams, pinnedCount, publicItem, serializeUsername } from "./src/query.js";
+import { seedPremiumUsernames, seedUsernames } from "./src/seed.js";
 import {
   adminTelegramId,
   botToken,
@@ -65,6 +65,24 @@ function parsePinRank(value) {
   return { ok: true, value: rank <= 0 ? null : rank };
 }
 
+function parsePremium(value) {
+  if (value === undefined) return { ok: true, omit: true };
+  if (value === true || value === 1 || value === "1" || value === "true") return { ok: true, value: true };
+  if (value === false || value === 0 || value === "0" || value === "false" || value === "") {
+    return { ok: true, value: false };
+  }
+  return { ok: false };
+}
+
+function parsePriceInput(value, { allowEmpty }) {
+  if (value === undefined) return { ok: true, omit: true };
+  if (value === null || value === "") {
+    return allowEmpty ? { ok: true, value: null } : { ok: false };
+  }
+  const price = decimalFromUnknown(value);
+  return price ? { ok: true, value: price } : { ok: false };
+}
+
 function paymentEnabled(value) {
   if (value === true || value === 1 || value === "1") return 1;
   if (value === false || value === 0 || value === "0") return 0;
@@ -91,7 +109,7 @@ async function nextId() {
 
 async function getById(id) {
   const rows = await sql(
-    `select id, username, username_key, price, price_display, old_price, old_price_display, delivery, status, pin_rank
+    `select id, username, username_key, price, price_display, old_price, old_price_display, delivery, status, pin_rank, is_premium
      from usernames where id = ?`,
     [id],
   );
@@ -226,21 +244,37 @@ app.get("/api/admin/usernames", requireAdmin, async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   const params = parseListParams(req.query, true);
   const result = await listUsernames(params);
-  res.json(result);
+  res.json({
+    ...result,
+    pinned_total: await pinnedCount(),
+  });
 });
 
 app.post("/api/admin/usernames", requireWriteOrigin, requireAdmin, async (req, res) => {
   const username = String(req.body?.username ?? "").trim();
-  const price = decimalFromUnknown(req.body?.price);
+  const premium = parsePremium(req.body?.is_premium);
+  const isPremium = premium.omit ? false : premium.value;
+  const priceParsed = parsePriceInput(req.body?.price, { allowEmpty: isPremium });
   const oldPrice = req.body?.old_price === "" || req.body?.old_price == null
     ? null
     : decimalFromUnknown(req.body.old_price);
   const delivery = req.body?.delivery == null || req.body?.delivery === "" ? "Manual" : req.body.delivery;
   const status = req.body?.status ?? "available";
   const pin = parsePinRank(req.body?.pin_rank);
-  if (!usernameOk(username) || !price || (req.body?.old_price && !oldPrice) || !deliveryOk(delivery) || !statusOk(status) || !pin.ok) {
+  if (
+    !usernameOk(username)
+    || !premium.ok
+    || !priceParsed.ok
+    || priceParsed.omit
+    || (req.body?.old_price && !oldPrice)
+    || !deliveryOk(delivery)
+    || !statusOk(status)
+    || !pin.ok
+  ) {
     return res.status(400).json({ error: "invalid_input" });
   }
+  const price = priceParsed.value;
+  const priceDisplay = isUnpriced(price) ? UNPRICED_LABEL : formatPriceDisplay(price);
   const pinRank = pin.omit ? null : pin.value;
   const existing = await sql("select id from usernames where username_key = ?", [username.toLowerCase()]);
   if (existing.length) return res.status(409).json({ error: "exists" });
@@ -248,19 +282,20 @@ app.post("/api/admin/usernames", requireWriteOrigin, requireAdmin, async (req, r
   const stamp = nowIso();
   if (dialect === "postgres") {
     const inserted = await sql(
-      `insert into usernames (username, username_key, price, price_display, old_price, old_price_display, delivery, status, pin_rank, created_at, updated_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `insert into usernames (username, username_key, price, price_display, old_price, old_price_display, delivery, status, pin_rank, is_premium, created_at, updated_at)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        returning id`,
       [
         username,
         username.toLowerCase(),
         price,
-        formatPriceDisplay(price),
+        priceDisplay,
         oldPrice,
         oldPrice ? formatPriceDisplay(oldPrice) : null,
         delivery,
         status,
         pinRank,
+        premiumFlag(isPremium),
         stamp,
         stamp,
       ],
@@ -268,19 +303,20 @@ app.post("/api/admin/usernames", requireWriteOrigin, requireAdmin, async (req, r
     return res.status(201).json({ id: Number(inserted[0].id) });
   }
   await sql(
-    `insert into usernames (id, username, username_key, price, price_display, old_price, old_price_display, delivery, status, pin_rank, created_at, updated_at)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `insert into usernames (id, username, username_key, price, price_display, old_price, old_price_display, delivery, status, pin_rank, is_premium, created_at, updated_at)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       username,
       username.toLowerCase(),
       price,
-      formatPriceDisplay(price),
+      priceDisplay,
       oldPrice,
       oldPrice ? formatPriceDisplay(oldPrice) : null,
       delivery,
       status,
       pinRank,
+      premiumFlag(isPremium),
       stamp,
       stamp,
     ],
@@ -295,7 +331,17 @@ app.patch("/api/admin/usernames/:id", requireWriteOrigin, requireAdmin, async (r
   if (!current) return res.status(404).json({ error: "not_found" });
 
   const username = req.body?.username == null ? current.username : String(req.body.username).trim();
-  const price = req.body?.price == null ? String(current.price) : decimalFromUnknown(req.body.price);
+  const premium = parsePremium(
+    Object.prototype.hasOwnProperty.call(req.body ?? {}, "is_premium") ? req.body.is_premium : undefined,
+  );
+  const nextPremium = premium.omit ? isPremiumValue(current.is_premium) : premium.value;
+  const priceParsed = parsePriceInput(
+    Object.prototype.hasOwnProperty.call(req.body ?? {}, "price") ? req.body.price : undefined,
+    { allowEmpty: nextPremium },
+  );
+  const price = priceParsed.omit
+    ? (isUnpriced(current.price) ? null : String(current.price))
+    : priceParsed.value;
   let oldPrice = current.old_price == null ? null : String(current.old_price);
   if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "old_price")) {
     oldPrice = req.body.old_price === "" || req.body.old_price == null ? null : decimalFromUnknown(req.body.old_price);
@@ -305,7 +351,16 @@ app.patch("/api/admin/usernames/:id", requireWriteOrigin, requireAdmin, async (r
   const pin = parsePinRank(
     Object.prototype.hasOwnProperty.call(req.body ?? {}, "pin_rank") ? req.body.pin_rank : undefined,
   );
-  if (!usernameOk(username) || !price || (oldPrice !== null && !decimalFromUnknown(oldPrice)) || !deliveryOk(delivery) || !statusOk(status) || !pin.ok) {
+  if (
+    !usernameOk(username)
+    || !premium.ok
+    || !priceParsed.ok
+    || (!nextPremium && isUnpriced(price))
+    || (oldPrice !== null && !decimalFromUnknown(oldPrice))
+    || !deliveryOk(delivery)
+    || !statusOk(status)
+    || !pin.ok
+  ) {
     return res.status(400).json({ error: "invalid_input" });
   }
   const pinRank = pin.omit
@@ -317,37 +372,29 @@ app.patch("/api/admin/usernames/:id", requireWriteOrigin, requireAdmin, async (r
   ]);
   if (clash.length) return res.status(409).json({ error: "exists" });
 
+  const priceDisplay = isUnpriced(price) ? UNPRICED_LABEL : formatPriceDisplay(price);
   await sql(
     `update usernames
      set username = ?, username_key = ?, price = ?, price_display = ?, old_price = ?, old_price_display = ?,
-         delivery = ?, status = ?, pin_rank = ?, updated_at = ?
+         delivery = ?, status = ?, pin_rank = ?, is_premium = ?, updated_at = ?
      where id = ?`,
     [
       username,
       username.toLowerCase(),
       price,
-      formatPriceDisplay(price),
+      priceDisplay,
       oldPrice,
       oldPrice ? formatPriceDisplay(oldPrice) : null,
       delivery,
       status,
       pinRank,
+      premiumFlag(nextPremium),
       nowIso(),
       id,
     ],
   );
-  const updated = await getById(id);
-  res.json({
-    id,
-    username: updated.username,
-    price: String(updated.price),
-    price_display: updated.price_display,
-    old_price: updated.old_price == null ? null : String(updated.old_price),
-    old_price_display: updated.old_price_display,
-    delivery: updated.delivery,
-    status: updated.status,
-    pin_rank: updated.pin_rank == null || Number(updated.pin_rank) <= 0 ? null : Number(updated.pin_rank),
-  });
+  const updated = serializeUsername(await getById(id));
+  res.json(updated);
 });
 
 app.get("/api/admin/payments", requireAdmin, async (_req, res) => {
@@ -423,7 +470,8 @@ async function bulkPreview(body) {
   }
   const rows = await sql(
     `select id, username, price, price_display from usernames
-     where ${dialect === "postgres" ? "price::numeric" : "cast(price as real)"} >= ?
+     where ${pricedClause()}
+       and ${dialect === "postgres" ? "price::numeric" : "cast(price as real)"} >= ?
        and ${dialect === "postgres" ? "price::numeric" : "cast(price as real)"} <= ?
      order by id asc`,
     [min, max],
@@ -433,7 +481,7 @@ async function bulkPreview(body) {
     return {
       id: Number(row.id),
       username: row.username,
-      from: row.price_display,
+      from: displayPrice(row.price, row.price_display),
       to: formatPriceDisplay(next),
       next,
     };
@@ -478,6 +526,8 @@ async function start() {
   await initDb();
   await ensureSessionSecret();
   seedInfo = await seedUsernames();
+  await seedPremiumUsernames();
+  seedInfo.total = Number((await sql("select count(*) as count from usernames"))[0]?.count ?? 0);
   ready = true;
   app.listen(PORT, HOST, () => {
     console.log(`Username bozori ${HOST}:${PORT} da ishga tushdi`);

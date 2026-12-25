@@ -1,13 +1,15 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { dialect, nowIso, sql, withTransaction } from "./db.js";
-import { applyBulk, exactFromDisplay, formatPriceDisplay, normalizeDecimal } from "./money.js";
+import { dialect, nowIso, premiumFlag, sql, withTransaction } from "./db.js";
+import { applyBulk, exactFromDisplay, formatPriceDisplay, normalizeDecimal, UNPRICED_LABEL } from "./money.js";
 import { DEFAULT_PAYMENT_METHODS } from "./paymentDefaults.js";
 
 const SALE_MARKUP = "40";
 const SALE_MARKUP_FLAG = "sale_markup_v1";
 const SEED_VERSION_FLAG = "seed_version";
 const SEED_VERSION = "ig4_v1";
+const PREMIUM_SEED_FLAG = "premium_seed_v1";
+const PREMIUM_HANDLES = ["o222", "77xx", "c77r"];
 const BATCH_SIZE = 250;
 
 async function kvGet(name) {
@@ -118,7 +120,12 @@ export async function seedUsernames() {
 
   const totalExisting = Number((await sql("select count(*) as count from usernames"))[0]?.count ?? 0);
   const markupFlag = await kvGet(SALE_MARKUP_FLAG);
-  if (totalExisting > 0 && markupFlag === "1") {
+  const catalogExisting = Number(
+    (await sql(
+      "select count(*) as count from usernames where username_key not in ('o222', '77xx', 'c77r')",
+    ))[0]?.count ?? 0,
+  );
+  if (catalogExisting > 0 && markupFlag === "1") {
     await kvSet(SEED_VERSION_FLAG, SEED_VERSION);
     console.log("seed: skipped (already seeded)");
     return { inserted: 0, total: totalExisting, source: 0, markupUpdated: 0, skipped: true };
@@ -143,4 +150,62 @@ export async function seedUsernames() {
   const total = Number((await sql("select count(*) as count from usernames"))[0]?.count ?? 0);
   console.log(`seed: inserted ${inserted} rows in ${Date.now() - started}ms`);
   return { inserted, total, source: rows.length, markupUpdated: markup.updated, skipped: false };
+}
+
+async function nextUsernameId() {
+  const row = (await sql("select coalesce(max(id), 0) as max_id from usernames"))[0];
+  return Number(row?.max_id ?? 0) + 1;
+}
+
+export async function seedPremiumUsernames() {
+  const flag = await kvGet(PREMIUM_SEED_FLAG);
+  if (flag === "1") {
+    console.log("premium seed: skipped (already seeded)");
+    return { inserted: 0, marked: 0, skipped: true };
+  }
+
+  const tombstones = new Set(
+    (await sql("select username_key from seed_tombstones")).map((row) => row.username_key),
+  );
+  const stamp = nowIso();
+  let inserted = 0;
+  let marked = 0;
+
+  for (const username of PREMIUM_HANDLES) {
+    const key = username.toLowerCase();
+    const existing = (await sql("select id, price, price_display from usernames where username_key = ?", [key]))[0];
+    if (existing) {
+      await sql(
+        "update usernames set is_premium = ?, updated_at = ? where id = ?",
+        [premiumFlag(true), stamp, existing.id],
+      );
+      marked += 1;
+      continue;
+    }
+    if (tombstones.has(key)) continue;
+
+    if (dialect === "postgres") {
+      await sql(
+        `insert into usernames (
+           username, username_key, price, price_display, old_price, old_price_display,
+           delivery, status, pin_rank, is_premium, created_at, updated_at
+         ) values (?, ?, ?, ?, ?, ?, ?, 'available', ?, ?, ?, ?)`,
+        [username, key, null, UNPRICED_LABEL, null, null, "Instant", null, premiumFlag(true), stamp, stamp],
+      );
+    } else {
+      const id = await nextUsernameId();
+      await sql(
+        `insert into usernames (
+           id, username, username_key, price, price_display, old_price, old_price_display,
+           delivery, status, pin_rank, is_premium, created_at, updated_at
+         ) values (?, ?, ?, ?, ?, ?, ?, ?, 'available', ?, ?, ?, ?)`,
+        [id, username, key, null, UNPRICED_LABEL, null, null, "Instant", null, premiumFlag(true), stamp, stamp],
+      );
+    }
+    inserted += 1;
+  }
+
+  await kvSet(PREMIUM_SEED_FLAG, "1");
+  console.log(`premium seed: marked ${marked}, inserted ${inserted}`);
+  return { inserted, marked, skipped: false };
 }
