@@ -201,7 +201,11 @@ const adminListAt = adminPage.body.indexOf('id="adminList"');
 assert(addFormAt > 0 && addFormAt < bulkFormAt, "add form should sit above bulk pricing");
 assert(bulkFormAt < payAdminAt && payAdminAt < adminSearchAt, "payment requisites should sit below bulk pricing");
 assert(adminSearchAt < adminListAt, "search and list should follow payment requisites");
-assert(adminPage.body.includes("<details class=\"toolbar admin-bulk\""), "bulk pricing should be collapsible");
+assert(adminPage.body.includes('id="bulkPanel"'), "admin missing bulk panel");
+assert(adminPage.body.includes('id="toggleBulkBtn"'), "admin missing bulk toggle");
+assert(!adminPage.body.includes("<details class=\"toolbar admin-bulk\""), "admin should not keep duplicate bulk details headers");
+assert(adminPage.body.includes("1-qator o‘rni"), "admin missing Uzbek pin rank label");
+assert(adminPage.body.includes("Eski narx ($)"), "admin missing old price label");
 assert(adminPage.body.includes('id="addStatus"'), "add form should have inline status");
 for (const id of [
   "addForm",

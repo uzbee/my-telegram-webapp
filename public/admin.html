@@ -63,8 +63,8 @@
         <p class="form-status hidden" id="addStatus" role="status"></p>
       </section>
 
-      <details class="toolbar admin-bulk" id="bulkPanel">
-        <summary>Ommaviy narx yangilash</summary>
+      <section class="toolbar admin-bulk hidden" id="bulkPanel">
+        <h2>Ommaviy narx</h2>
         <form id="bulkForm" class="admin-form grid-form">
           <label>Min narx <input name="min" required inputmode="decimal" /></label>
           <label>Max narx <input name="max" required inputmode="decimal" /></label>
@@ -83,12 +83,12 @@
           <ul id="bulkSample"></ul>
           <button class="contact" id="bulkConfirm" type="button">Tasdiqlash</button>
         </div>
-      </details>
+      </section>
 
-      <details class="toolbar admin-bulk admin-pay" id="payPanel">
-        <summary>To‘lov rekvizitlari</summary>
+      <section class="toolbar admin-bulk admin-pay hidden" id="payPanel">
+        <h2>To‘lov rekvizitlari</h2>
         <div id="payAdminList" class="pay-admin-list"></div>
-      </details>
+      </section>
 
       <section class="toolbar admin-filters">
         <div class="admin-tabs" id="adminTabs" role="tablist" aria-label="Katalog filtri">
@@ -136,16 +136,18 @@
       <form id="editForm" class="admin-form">
         <label>Username <input id="editUsername" name="username" required maxlength="30" autocomplete="off" /></label>
         <label>Narx ($) <input id="editPrice" name="price" inputmode="decimal" placeholder="Bo‘sh = Kelishuv" /></label>
-        <label>Eski narx / was ($) <input id="editOldPrice" name="old_price" inputmode="decimal" /></label>
-        <label class="admin-switch">
+        <label>Eski narx ($) <input id="editOldPrice" name="old_price" inputmode="decimal" /></label>
+        <label class="admin-switch" for="editPremium">
           <span>Premium</span>
-          <input id="editPremium" name="is_premium" type="checkbox" />
+          <input id="editPremium" name="is_premium" type="checkbox" role="switch" />
+          <span class="admin-switch-ui" aria-hidden="true"></span>
         </label>
-        <label class="admin-switch">
+        <label class="admin-switch" for="editPinToggle">
           <span>1-qator (Pin)</span>
-          <input id="editPinToggle" type="checkbox" />
+          <input id="editPinToggle" type="checkbox" role="switch" />
+          <span class="admin-switch-ui" aria-hidden="true"></span>
         </label>
-        <label>pin_rank <input id="editPinRank" name="pin_rank" inputmode="numeric" placeholder="1, 2, 3..." /></label>
+        <label>1-qator o‘rni <input id="editPinRank" name="pin_rank" inputmode="numeric" placeholder="1, 2, 3..." /></label>
         <div class="admin-status-toggle" role="group" aria-label="Holat">
           <span>Holat</span>
           <div class="admin-status-btns">

@@ -324,13 +324,13 @@ document.getElementById("toggleAddBtn").addEventListener("click", () => {
 });
 document.getElementById("toggleBulkBtn").addEventListener("click", () => {
   const panel = document.getElementById("bulkPanel");
-  panel.open = !panel.open;
-  panel.scrollIntoView({ block: "nearest" });
+  panel.classList.toggle("hidden");
+  if (!panel.classList.contains("hidden")) panel.scrollIntoView({ block: "nearest" });
 });
 document.getElementById("togglePayBtn").addEventListener("click", () => {
   const panel = document.getElementById("payPanel");
-  panel.open = !panel.open;
-  panel.scrollIntoView({ block: "nearest" });
+  panel.classList.toggle("hidden");
+  if (!panel.classList.contains("hidden")) panel.scrollIntoView({ block: "nearest" });
 });
 
 document.getElementById("adminTabs").addEventListener("click", (event) => {
@@ -525,8 +525,7 @@ document.getElementById("bulkForm").addEventListener("submit", async (event) => 
     body: JSON.stringify(bulkPayload),
   });
   if (!res.ok) return alert("Ommaviy yangilash uchun qiymatlarni tekshiring.");
-  const bulkDetails = document.getElementById("bulkForm").closest("details");
-  if (bulkDetails) bulkDetails.open = true;
+  document.getElementById("bulkPanel").classList.remove("hidden");
   document.getElementById("bulkPreview").classList.remove("hidden");
   document.getElementById("bulkPreviewText").textContent = `${data.count} ta username narxi o‘zgaradi.`;
   const sample = document.getElementById("bulkSample");

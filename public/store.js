@@ -942,10 +942,14 @@ function selectPayment(id, scroll = true) {
   if (!scroll || !payCarousel) return;
   const slide = payCarousel.querySelector(`[data-pay="${method.id}"]`);
   if (slide) {
+    payScrollLock += 1;
     payCarousel.scrollTo({
       left: Math.max(0, slide.offsetLeft - 18),
       behavior: reduceMotion ? "auto" : "smooth",
     });
+    window.setTimeout(() => {
+      payScrollLock = Math.max(0, payScrollLock - 1);
+    }, reduceMotion ? 0 : 480);
   }
 }
 
@@ -1063,13 +1067,13 @@ function closePremium() {
 function renderPremiumCards(items = []) {
   premiumGrid.innerHTML = items.map((item) => {
     const priceLabel = premiumPriceLabel(item);
-    const fallback = item.price ? "" : `<p class="premium-fallback">@CAbror</p>`;
+    const fallback = item.price ? "&nbsp;" : "@CAbror";
     return `
     <article class="premium-card" data-username="${escapeHtml(item.username)}" data-price="${escapeHtml(priceLabel)}" data-price-raw="${escapeHtml(item.price || "")}" tabindex="0" role="button">
       <img src="/premium-crown.svg" alt="" width="42" height="42" />
       <h3>@${escapeHtml(item.username)}</h3>
       <p class="premium-price">${escapeHtml(priceLabel)}</p>
-      ${fallback}
+      <p class="premium-fallback">${fallback}</p>
     </article>
   `;
   }).join("");
