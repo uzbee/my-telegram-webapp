@@ -96,10 +96,14 @@ Kartochka ochilganda to‘lov usuli tanlanadi va `https://t.me/cabror` chati use
 
 ## Admin panel
 
+`/admin` sahifasi do‘kon (`/`) bilan bir xil 4 ustunli neon kartochkalar, sarlavha, hamburger menyu va oltin `Premium` tugmasidan foydalanadi. Tahrirlash faqat shu sahifada qoladi.
+
 `/admin` sahifasida:
 
-- `ADMIN REJIMI` belgisi va `Xaridor ko‘rinishi` havolasi
-- kartochkali muharrir: `Barchasi`, `4L`, `3L`, `Premium`, qidiruv, pattern va holat filtrlari
+- `Admin rejimi · tahrirlash` yozuvi va oltin `Xaridor ko‘rinishi` tugmasi
+- qidiruv paneli o‘rnida `+ Username qo‘shish`, `Rekvizitlarni tahrirlash` va `Ommaviy narx`
+- yig‘ilgan `Qidirish` orqali username, holat va `L`/`N`/`M`/`NL` filtrlari
+- standart `4L` katalog, menyudan `3L` va `Premium`
 - kartochkani bosib username, narx, eski narx, Premium, 1-qator pin va holatni tahrirlash
 - tanlangan narx oralig‘ida `+$`, `-$` yoki `%` bilan ommaviy yangilash
 - yangi username qo‘shish yoki e’lonni ikki marta tasdiqlab o‘chirish

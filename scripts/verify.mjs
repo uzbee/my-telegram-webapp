@@ -15,6 +15,32 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+async function assertAdminHeaderGap(page, width) {
+  const boxes = await page.evaluate(() => {
+    const title = document.querySelector(".admin-page .brand h1")?.getBoundingClientRect();
+    const button = document.getElementById("buyerViewBtn")?.getBoundingClientRect();
+    return {
+      title: title ? { left: title.left, right: title.right, top: title.top, bottom: title.bottom } : null,
+      button: button ? { left: button.left, right: button.right, top: button.top, bottom: button.bottom } : null,
+      text: document.getElementById("buyerViewBtn")?.textContent || "",
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    };
+  });
+  assert(boxes.title && boxes.button, `admin ${width} header boxes missing`);
+  assert(boxes.text.includes("Xaridor ko‘rinishi"), `admin ${width} buyer label ${boxes.text}`);
+  const separatedHorizontally = boxes.title.right <= boxes.button.left - 6
+    || boxes.button.right <= boxes.title.left - 6;
+  const separatedVertically = boxes.title.bottom <= boxes.button.top
+    || boxes.button.bottom <= boxes.title.top;
+  assert(
+    separatedHorizontally || separatedVertically,
+    `admin ${width} header overlap title.right=${boxes.title.right} button.left=${boxes.button.left}`,
+  );
+  assert(boxes.scrollWidth <= boxes.innerWidth, `admin ${width} header overflow ${boxes.scrollWidth}`);
+  console.log(`admin ${width} header gap: title.right=${boxes.title.right.toFixed(1)} button.left=${boxes.button.left.toFixed(1)}`);
+}
+
 async function json(path, options) {
   const res = await fetch(`${base}${path}`, options);
   const data = await res.json().catch(() => ({}));
@@ -186,21 +212,34 @@ assert(!adminPage.body.includes("Manual"), "admin should not show Manual");
 assert(!adminPage.body.includes("Yetkazib berish"), "admin should not show delivery controls");
 assert(adminPage.body.includes("1-qator tartibi"), "admin missing pin rank field");
 assert(adminPage.body.includes("To‘lov rekvizitlari"), "admin missing payment requisites");
-assert(adminPage.body.includes("ADMIN REJIMI"), "admin missing ADMIN REJIMI badge");
+assert(adminPage.body.includes("Admin rejimi · tahrirlash"), "admin missing compact admin subtitle");
 assert(adminPage.body.includes("Xaridor ko‘rinishi"), "admin missing buyer view button");
-assert(adminPage.body.includes('data-tab="premium"'), "admin missing Premium tab");
+assert(adminPage.body.includes('class="admin-top-btn"'), "admin buyer view should use storefront gold pill");
+assert(adminPage.body.includes('data-cat="premium"'), "admin missing Premium drawer category");
+assert(adminPage.body.includes('data-cat="4L"'), "admin missing 4L drawer category");
 assert(adminPage.body.includes('id="adminPinCount"'), "admin missing pin counter");
 assert(adminPage.body.includes('id="editSheet"'), "admin missing edit sheet");
 assert(adminPage.body.includes("Bekor qilish"), "admin missing undo button");
+assert(adminPage.body.includes('href="/styles.css"'), "admin should load storefront styles");
+assert(adminPage.body.includes('id="menuBtn"'), "admin missing hamburger menu");
+assert(adminPage.body.includes('id="premiumFab"'), "admin missing Premium orb");
+assert(adminPage.body.includes("+ Username qo‘shish"), "admin missing add username action");
+assert(adminPage.body.includes("Rekvizitlarni tahrirlash"), "admin missing payment edit action");
+assert(adminPage.body.includes("Ommaviy narx"), "admin missing bulk price action");
+assert(adminPage.body.includes(">Qidirish<") || adminPage.body.includes("Qidirish</button>"), "admin missing compact search trigger");
+assert(adminPage.body.includes("Chiqish"), "admin missing logout in drawer");
+assert(!adminPage.body.includes('id="cartFab"'), "admin should not show My Order");
+assert(!adminPage.body.includes("cart-toggle"), "admin should not show cart plus buttons");
 assert(!adminPage.body.includes("Saqlash</button>\n      <button class=\"danger delete-btn\""), "admin should not keep inline card editors");
 const addFormAt = adminPage.body.indexOf('id="addForm"');
 const bulkFormAt = adminPage.body.indexOf('id="bulkForm"');
 const payAdminAt = adminPage.body.indexOf('id="payAdminList"');
 const adminSearchAt = adminPage.body.indexOf('id="adminSearch"');
 const adminListAt = adminPage.body.indexOf('id="adminList"');
+assert(adminSearchAt > 0 && adminSearchAt < addFormAt, "search should live in the admin toolbar above add form");
 assert(addFormAt > 0 && addFormAt < bulkFormAt, "add form should sit above bulk pricing");
-assert(bulkFormAt < payAdminAt && payAdminAt < adminSearchAt, "payment requisites should sit below bulk pricing");
-assert(adminSearchAt < adminListAt, "search and list should follow payment requisites");
+assert(bulkFormAt < payAdminAt && payAdminAt < adminListAt, "payment requisites should sit below bulk pricing");
+assert(adminListAt > payAdminAt, "listing grid should follow payment requisites");
 assert(adminPage.body.includes('id="bulkPanel"'), "admin missing bulk panel");
 assert(adminPage.body.includes('id="toggleBulkBtn"'), "admin missing bulk toggle");
 assert(!adminPage.body.includes("<details class=\"toolbar admin-bulk\""), "admin should not keep duplicate bulk details headers");
@@ -1141,6 +1180,98 @@ assert(deleted.ok, "cleanup created username failed");
   assert(afterSwipeToggle === beforeSwipeToggle, "vertical swipe toggled cart");
   assert(await page.locator("#flipOverlay").evaluate((node) => node.hidden), "swipe on plus opened checkout");
 
+  await browser.close();
+}
+
+{
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.goto(`${base}/admin`, { waitUntil: "domcontentloaded" });
+  await page.fill("#passwordInput", password);
+  await page.click("#loginForm button[type='submit']");
+  await page.waitForSelector("#adminApp:not(.hidden)");
+  await page.waitForSelector("#adminList .card");
+
+  const layout = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+    columns: getComputedStyle(document.getElementById("adminList")).gridTemplateColumns.split(" ").filter(Boolean).length,
+    cards: document.querySelectorAll("#adminList .card").length,
+    cartToggle: document.querySelectorAll(".cart-toggle").length,
+    cartFab: Boolean(document.getElementById("cartFab")),
+    badge: Boolean(document.querySelector("#adminList .ig-3d-badge")),
+    searchHidden: document.getElementById("adminSearchPanel")?.classList.contains("hidden"),
+    buyer: document.getElementById("buyerViewBtn")?.textContent || "",
+  }));
+  assert(layout.scrollWidth <= layout.innerWidth, `admin 390 overflow ${layout.scrollWidth}`);
+  assert(layout.columns === 4, `admin 390 columns ${layout.columns}`);
+  assert(layout.cards >= 4, `admin cards ${layout.cards}`);
+  assert(layout.cartToggle === 0, "admin cards should not include cart toggles");
+  assert(!layout.cartFab, "admin should not render My Order");
+  assert(layout.badge, "admin cards should reuse Instagram badge");
+  assert(layout.searchHidden, "admin search should start collapsed");
+  assert(layout.buyer.includes("Xaridor ko‘rinishi"), "admin buyer view label");
+
+  await page.locator("#adminList .card").first().click();
+  await page.waitForSelector("#editSheet:not([hidden])");
+  assert(await page.locator("#editUsername").inputValue(), "edit sheet username missing");
+  await page.locator("#editClose").click();
+  await page.waitForFunction(() => document.getElementById("editSheet")?.hidden);
+
+  await page.click("#searchToggleBtn");
+  await page.waitForFunction(() => !document.getElementById("adminSearchPanel")?.classList.contains("hidden"));
+  await page.fill("#adminSearch", "c77r");
+  await page.waitForFunction(() => document.querySelector('#adminList .card[data-username="c77r"]'));
+  await page.fill("#adminSearch", "");
+  await page.waitForSelector("#adminList .card");
+
+  await page.click("#menuBtn");
+  await page.waitForFunction(() => document.body.classList.contains("drawer-open"));
+  assert(await page.locator('.drawer-cat[data-cat="3L"]').isVisible(), "admin drawer missing 3L");
+  assert(await page.locator('.drawer-cat[data-cat="4L"]').isVisible(), "admin drawer missing 4L");
+  assert(await page.locator('.drawer-cat[data-cat="premium"]').isVisible(), "admin drawer missing Premium");
+  assert(await page.locator("#logoutBtn").isVisible(), "admin drawer missing Chiqish");
+  await page.click("#drawerShield");
+  await page.waitForFunction(() => !document.body.classList.contains("drawer-open"));
+
+  await page.click("#premiumFab");
+  await page.waitForSelector("#premiumView.is-open");
+  await page.waitForSelector('#premiumGrid .premium-card[data-username="c77r"]');
+  const premiumText = await page.locator("#premiumGrid").textContent();
+  assert(premiumText?.includes("@c77r"), "admin premium missing c77r");
+  assert(premiumText?.includes("@77xx"), "admin premium missing 77xx");
+  assert(premiumText?.includes("@o222"), "admin premium missing o222");
+  assert(premiumText?.includes("Kelishuv") || premiumText?.includes("$"), "admin premium missing price labels");
+  await page.locator('#premiumGrid .premium-card[data-username="c77r"]').click();
+  await page.waitForSelector("#editSheet:not([hidden])");
+  assert(await page.locator("#editUsername").inputValue() === "c77r", "premium card should open admin editor");
+  await page.locator("#editClose").click();
+
+  await assertAdminHeaderGap(page, 390);
+  await page.close();
+
+  for (const size of [
+    { width: 320, height: 568 },
+    { width: 768, height: 1024 },
+    { width: 1280, height: 800 },
+  ]) {
+    const sized = await browser.newPage({ viewport: size });
+    await sized.goto(`${base}/admin`, { waitUntil: "domcontentloaded" });
+    if (await sized.locator("#loginCard").evaluate((node) => !node.classList.contains("hidden"))) {
+      await sized.fill("#passwordInput", password);
+      await sized.click("#loginForm button[type='submit']");
+    }
+    await sized.waitForSelector("#adminList .card");
+    const overflow = await sized.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      columns: getComputedStyle(document.getElementById("adminList")).gridTemplateColumns.split(" ").filter(Boolean).length,
+    }));
+    assert(overflow.scrollWidth <= overflow.innerWidth, `admin ${size.width} overflow ${overflow.scrollWidth}`);
+    assert(overflow.columns === 4, `admin ${size.width} columns ${overflow.columns}`);
+    await assertAdminHeaderGap(sized, size.width);
+    await sized.close();
+  }
   await browser.close();
 }
 

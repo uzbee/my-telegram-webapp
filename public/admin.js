@@ -6,6 +6,11 @@ if (tg) {
   tg.setBackgroundColor?.("#0b0b0d");
 }
 
+const PAGE_SIZE = 48;
+const UNPRICED_LABEL = "Kelishuv";
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const IG_CAMERA_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5.2"></rect><circle cx="12" cy="12" r="4.1"></circle><circle cx="17.3" cy="6.7" r="1" fill="white" stroke="none"></circle></svg>`;
+
 const loginCard = document.getElementById("loginCard");
 const adminApp = document.getElementById("adminApp");
 const loginForm = document.getElementById("loginForm");
@@ -15,28 +20,42 @@ const adminList = document.getElementById("adminList");
 const adminMore = document.getElementById("adminMore");
 const adminCount = document.getElementById("adminCount");
 const adminPinCount = document.getElementById("adminPinCount");
+const adminEmpty = document.getElementById("adminEmpty");
 const payAdminList = document.getElementById("payAdminList");
 const editSheet = document.getElementById("editSheet");
 const editForm = document.getElementById("editForm");
 const undoToast = document.getElementById("undoToast");
 const undoToastText = document.getElementById("undoToastText");
 const undoToastBtn = document.getElementById("undoToastBtn");
+const menuBtn = document.getElementById("menuBtn");
+const drawer = document.getElementById("drawer");
+const appShell = document.getElementById("appShell");
+const drawerShield = document.getElementById("drawerShield");
+const premiumFab = document.getElementById("premiumFab");
+const premiumView = document.getElementById("premiumView");
+const premiumGrid = document.getElementById("premiumGrid");
+const searchToggleBtn = document.getElementById("searchToggleBtn");
+const adminSearchPanel = document.getElementById("adminSearchPanel");
 
 const state = {
   q: "",
-  status: "",
-  tab: "all",
+  status: "available",
+  tab: "4",
   pattern: "",
   offset: 0,
   total: 0,
   pinnedTotal: 0,
   items: [],
+  premiumItems: [],
+  loading: false,
+  category: "4L",
 };
 let bulkPayload = null;
 let editing = null;
 let undoState = null;
 let undoTimer = 0;
 let deleteArmed = false;
+let drawerScrollY = 0;
 
 async function api(url, options = {}) {
   const res = await fetch(url, {
@@ -52,7 +71,9 @@ function showLogin(message) {
   loginCard.classList.remove("hidden");
   adminApp.classList.add("hidden");
   logoutBtn.classList.add("hidden");
+  premiumFab.classList.add("hidden");
   closeEditor();
+  closePremium(true);
   if (message) {
     loginError.textContent = message;
     loginError.classList.remove("hidden");
@@ -63,15 +84,16 @@ function showAdmin() {
   loginCard.classList.add("hidden");
   adminApp.classList.remove("hidden");
   logoutBtn.classList.remove("hidden");
+  premiumFab.classList.remove("hidden");
   loginError.classList.add("hidden");
 }
 
 function formatCount(n) {
-  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  return `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ")} ta username`;
 }
 
 function priceLabel(item) {
-  if (!item?.price) return "Kelishuv";
+  if (!item?.price) return UNPRICED_LABEL;
   return item.price_display || `$${item.price}`;
 }
 
@@ -87,42 +109,89 @@ function snapshotItem(item) {
   };
 }
 
-function makeBadge(text, className) {
-  const span = document.createElement("span");
-  span.className = className;
-  span.textContent = text;
-  return span;
+function findItem(id) {
+  return state.items.find((row) => String(row.id) === String(id))
+    || state.premiumItems.find((row) => String(row.id) === String(id));
 }
 
 function renderCard(item) {
+  const pinned = Number(item.pin_rank) > 0;
   const card = document.createElement("article");
-  card.className = `admin-card${item.is_premium ? " is-premium" : ""}${item.status === "sold" ? " is-sold" : ""}`;
+  card.className = `card${pinned ? " is-pinned" : ""}${item.status === "sold" ? " is-sold" : ""}`;
   card.dataset.id = String(item.id);
+  card.dataset.username = item.username;
   card.tabIndex = 0;
   card.setAttribute("role", "button");
 
+  if (pinned) {
+    const pin = document.createElement("span");
+    pin.className = "pin-dot";
+    pin.setAttribute("aria-hidden", "true");
+    card.append(pin);
+  }
+
   const rim = document.createElement("span");
-  rim.className = "admin-card-rim";
+  rim.className = "card-rim";
   const face = document.createElement("span");
-  face.className = "admin-card-face";
+  face.className = "card-face";
+
+  const logo = document.createElement("span");
+  logo.className = "logo-wrap ig-3d-badge";
+  logo.innerHTML = IG_CAMERA_SVG;
 
   const name = document.createElement("h2");
-  name.className = "admin-card-name";
+  name.className = "username";
   name.textContent = `@${item.username}`;
 
   const price = document.createElement("p");
-  price.className = "admin-card-price";
+  price.className = "price";
   price.textContent = priceLabel(item);
 
-  const badges = document.createElement("div");
-  badges.className = "admin-card-badges";
-  if (item.is_premium) badges.append(makeBadge("Premium", "admin-chip premium-chip"));
-  if (Number(item.pin_rank) > 0) badges.append(makeBadge(`1-qator #${item.pin_rank}`, "admin-chip pin-chip"));
-  badges.append(makeBadge(item.status === "sold" ? "Sotilgan" : "Sotuvda", "admin-chip"));
-
-  face.append(name, price, badges);
+  face.append(logo, name, price);
+  if (item.is_premium) {
+    const crown = document.createElement("span");
+    crown.className = "admin-premium-mark";
+    crown.setAttribute("aria-hidden", "true");
+    face.append(crown);
+  }
+  if (item.status === "sold") {
+    const sold = document.createElement("span");
+    sold.className = "admin-sold-pill";
+    sold.textContent = "Sotilgan";
+    face.append(sold);
+  }
   rim.append(face);
   card.append(rim);
+  return card;
+}
+
+function renderPremiumCard(item) {
+  const card = document.createElement("article");
+  card.className = "premium-card";
+  card.dataset.id = String(item.id);
+  card.dataset.username = item.username;
+  card.tabIndex = 0;
+  card.setAttribute("role", "button");
+
+  const img = document.createElement("img");
+  img.src = "/premium-crown.svg";
+  img.alt = "";
+  img.width = 42;
+  img.height = 42;
+
+  const name = document.createElement("h3");
+  name.textContent = `@${item.username}`;
+
+  const price = document.createElement("p");
+  price.className = "premium-price";
+  price.textContent = priceLabel(item);
+
+  const fallback = document.createElement("p");
+  fallback.className = "premium-fallback";
+  if (item.price) fallback.innerHTML = "&nbsp;";
+  else fallback.textContent = "@CAbror";
+
+  card.append(img, name, price, fallback);
   return card;
 }
 
@@ -183,32 +252,108 @@ function listParams() {
     q: state.q,
     status: state.status,
     sort: "az",
-    limit: "40",
+    limit: String(PAGE_SIZE),
     offset: String(state.offset),
+    len: state.tab === "3" ? "3" : "4",
   });
-  if (state.tab === "3" || state.tab === "4") params.set("len", state.tab);
-  if (state.tab === "premium") params.set("premium", "1");
   if (state.pattern) params.set("pattern", state.pattern);
   return params;
 }
 
+function syncDrawerActive() {
+  document.querySelectorAll(".drawer-cat[data-cat]").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.cat === state.category);
+  });
+}
+
+function openDrawer() {
+  if (document.body.classList.contains("drawer-open")) return;
+  drawerScrollY = window.scrollY;
+  appShell.style.top = "0px";
+  appShell.classList.add("is-animating");
+  document.body.classList.add("drawer-open");
+  drawer.setAttribute("aria-hidden", "false");
+  menuBtn.setAttribute("aria-expanded", "true");
+  drawerShield.hidden = false;
+  const restoreShellScroll = () => {
+    appShell.scrollTop = drawerScrollY;
+  };
+  restoreShellScroll();
+  requestAnimationFrame(restoreShellScroll);
+  window.setTimeout(restoreShellScroll, 0);
+  window.setTimeout(() => appShell.classList.remove("is-animating"), reduceMotion ? 0 : 380);
+}
+
+function closeDrawer() {
+  if (!document.body.classList.contains("drawer-open")) return;
+  appShell.classList.add("is-animating");
+  document.body.classList.remove("drawer-open");
+  drawer.setAttribute("aria-hidden", "true");
+  menuBtn.setAttribute("aria-expanded", "false");
+  drawerShield.hidden = true;
+  appShell.style.top = "";
+  appShell.scrollTop = 0;
+  window.scrollTo(0, drawerScrollY);
+  window.setTimeout(() => appShell.classList.remove("is-animating"), reduceMotion ? 0 : 380);
+}
+
 async function loadList(reset) {
+  if (state.loading) return;
+  state.loading = true;
   if (reset) {
     state.offset = 0;
     state.items = [];
     adminList.replaceChildren();
   }
-  const { res, data } = await api(`/api/admin/usernames?${listParams()}`);
-  if (res.status === 401) return showLogin();
-  state.total = data.total;
-  state.pinnedTotal = Number(data.pinned_total ?? 0);
-  const items = Array.isArray(data.items) ? data.items : [];
-  state.items.push(...items);
-  items.forEach((item) => adminList.append(renderCard(item)));
-  state.offset += items.length;
-  adminCount.textContent = `${formatCount(state.total)} ta yozuv`;
-  adminPinCount.textContent = `Pinlanganlar: ${formatCount(state.pinnedTotal)}`;
-  adminMore.classList.toggle("hidden", state.offset >= state.total);
+  adminCount.textContent = "Yuklanmoqda...";
+  try {
+    const { res, data } = await api(`/api/admin/usernames?${listParams()}`);
+    if (res.status === 401) return showLogin();
+    state.total = data.total;
+    state.pinnedTotal = Number(data.pinned_total ?? 0);
+    const items = Array.isArray(data.items) ? data.items : [];
+    state.items.push(...items);
+    items.forEach((item) => adminList.append(renderCard(item)));
+    state.offset += items.length;
+    adminCount.textContent = formatCount(state.total);
+    adminPinCount.textContent = `Pin: ${String(state.pinnedTotal).replace(/\B(?=(\d{3})+(?!\d))/g, " ")}`;
+    if (state.tab === "3" && state.total === 0 && !state.q) {
+      adminEmpty.textContent = "3L usernamelar tez kunda qo‘shiladi. @CAbror ga yozing.";
+      adminEmpty.classList.remove("hidden");
+    } else {
+      adminEmpty.textContent = "Hech narsa topilmadi";
+      adminEmpty.classList.toggle("hidden", state.total !== 0);
+    }
+    adminMore.classList.toggle("hidden", state.offset >= state.total);
+  } finally {
+    state.loading = false;
+  }
+}
+
+async function loadPremiumCards() {
+  const items = [];
+  let offset = 0;
+  let total = 0;
+  do {
+    const params = new URLSearchParams({
+      premium: "1",
+      sort: "az",
+      limit: "60",
+      offset: String(offset),
+    });
+    const { res, data } = await api(`/api/admin/usernames?${params}`);
+    if (res.status === 401) {
+      showLogin();
+      return;
+    }
+    const page = Array.isArray(data.items) ? data.items : [];
+    total = Number(data.total ?? 0);
+    items.push(...page);
+    offset += page.length;
+    if (!page.length) break;
+  } while (offset < total);
+  state.premiumItems = items;
+  premiumGrid.replaceChildren(...items.map(renderPremiumCard));
 }
 
 async function loadPayments() {
@@ -219,7 +364,7 @@ async function loadPayments() {
 
 async function enterAdmin() {
   showAdmin();
-  await Promise.all([loadList(true), loadPayments()]);
+  await Promise.all([loadList(true), loadPayments(), loadPremiumCards()]);
 }
 
 function setEditStatus(status) {
@@ -300,6 +445,43 @@ function uzbekError(status, data) {
   return "Saqlab bo‘lmadi. Maydonlarni tekshiring.";
 }
 
+function openPremium() {
+  state.category = "premium";
+  syncDrawerActive();
+  const rect = premiumFab.getBoundingClientRect();
+  premiumView.style.setProperty("--px", `${rect.left + rect.width / 2}px`);
+  premiumView.style.setProperty("--py", `${rect.top + rect.height / 2}px`);
+  premiumView.hidden = false;
+  premiumView.setAttribute("aria-hidden", "false");
+  document.body.classList.add("premium-open");
+  requestAnimationFrame(() => premiumView.classList.add("is-open"));
+  loadPremiumCards();
+}
+
+function closePremium(instant) {
+  if (premiumView.hidden) return;
+  premiumView.classList.remove("is-open");
+  if (state.category === "premium") {
+    state.category = state.tab === "3" ? "3L" : "4L";
+    syncDrawerActive();
+  }
+  const done = () => {
+    premiumView.hidden = true;
+    premiumView.setAttribute("aria-hidden", "true");
+    document.body.classList.remove("premium-open");
+  };
+  if (instant || reduceMotion) done();
+  else window.setTimeout(done, 520);
+}
+
+function debounce(fn, wait) {
+  let timer;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), wait);
+  };
+}
+
 loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const password = document.getElementById("passwordInput").value;
@@ -315,6 +497,7 @@ loginForm.addEventListener("submit", async (event) => {
 });
 
 logoutBtn.addEventListener("click", async () => {
+  closeDrawer();
   await api("/api/admin/logout", { method: "POST", body: "{}" });
   showLogin();
 });
@@ -333,16 +516,10 @@ document.getElementById("togglePayBtn").addEventListener("click", () => {
   if (!panel.classList.contains("hidden")) panel.scrollIntoView({ block: "nearest" });
 });
 
-document.getElementById("adminTabs").addEventListener("click", (event) => {
-  const btn = event.target.closest(".admin-tab");
-  if (!btn) return;
-  state.tab = btn.dataset.tab;
-  document.querySelectorAll(".admin-tab").forEach((tab) => {
-    const active = tab === btn;
-    tab.classList.toggle("is-active", active);
-    tab.setAttribute("aria-selected", active ? "true" : "false");
-  });
-  loadList(true);
+searchToggleBtn.addEventListener("click", () => {
+  const open = adminSearchPanel.classList.toggle("hidden") === false;
+  searchToggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) document.getElementById("adminSearch").focus();
 });
 
 document.getElementById("adminPatternRow").addEventListener("click", (event) => {
@@ -355,29 +532,44 @@ document.getElementById("adminPatternRow").addEventListener("click", (event) => 
   loadList(true);
 });
 
-document.getElementById("adminSearch").addEventListener("input", (event) => {
+document.getElementById("adminSearch").addEventListener("input", debounce((event) => {
   state.q = event.target.value.trim();
   loadList(true);
-});
+}, 180));
 document.getElementById("adminStatus").addEventListener("change", (event) => {
   state.status = event.target.value;
   loadList(true);
 });
 adminMore.addEventListener("click", () => loadList(false));
 
-adminList.addEventListener("click", (event) => {
-  const card = event.target.closest(".admin-card");
-  if (!card) return;
-  const item = state.items.find((row) => String(row.id) === card.dataset.id);
+function handleCardActivate(card) {
+  const item = findItem(card.dataset.id);
   if (item) openEditor(item);
+}
+
+adminList.addEventListener("click", (event) => {
+  const card = event.target.closest(".card");
+  if (!card) return;
+  handleCardActivate(card);
 });
 adminList.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" && event.key !== " ") return;
-  const card = event.target.closest(".admin-card");
+  const card = event.target.closest(".card");
   if (!card) return;
   event.preventDefault();
-  const item = state.items.find((row) => String(row.id) === card.dataset.id);
-  if (item) openEditor(item);
+  handleCardActivate(card);
+});
+premiumGrid.addEventListener("click", (event) => {
+  const card = event.target.closest(".premium-card");
+  if (!card) return;
+  handleCardActivate(card);
+});
+premiumGrid.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  const card = event.target.closest(".premium-card");
+  if (!card) return;
+  event.preventDefault();
+  handleCardActivate(card);
 });
 
 document.getElementById("editClose").addEventListener("click", closeEditor);
@@ -410,7 +602,7 @@ editForm.addEventListener("submit", async (event) => {
     return;
   }
   closeEditor();
-  await loadList(true);
+  await Promise.all([loadList(true), loadPremiumCards()]);
   showUndoToast(`@${data.username} saqlandi.`, previous);
 });
 
@@ -430,7 +622,7 @@ document.getElementById("editDelete").addEventListener("click", async () => {
     return;
   }
   closeEditor();
-  await loadList(true);
+  await Promise.all([loadList(true), loadPremiumCards()]);
 });
 
 undoToastBtn.addEventListener("click", async () => {
@@ -452,7 +644,7 @@ undoToastBtn.addEventListener("click", async () => {
     showUndoToast(uzbekError(res.status, data), previous);
     return;
   }
-  await loadList(true);
+  await Promise.all([loadList(true), loadPremiumCards()]);
 });
 
 payAdminList.addEventListener("click", async (event) => {
@@ -506,6 +698,7 @@ document.getElementById("addForm").addEventListener("submit", async (event) => {
     event.target.reset();
     showAddStatus(`@${username} qo‘shildi.`, false);
     loadList(true);
+    loadPremiumCards();
   } else {
     showAddStatus(uzbekError(res.status, data), true);
   }
@@ -549,9 +742,64 @@ document.getElementById("bulkConfirm").addEventListener("click", async () => {
   }
 });
 
-window.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !editSheet.hidden) closeEditor();
+menuBtn.addEventListener("click", () => {
+  if (document.body.classList.contains("drawer-open")) closeDrawer();
+  else openDrawer();
 });
+drawerShield.addEventListener("click", closeDrawer);
+let shieldStartX = 0;
+drawerShield.addEventListener("pointerdown", (event) => {
+  shieldStartX = event.clientX;
+});
+drawerShield.addEventListener("pointerup", (event) => {
+  if (shieldStartX - event.clientX > 36) closeDrawer();
+});
+
+document.getElementById("platformRow").addEventListener("click", (event) => {
+  const btn = event.target.closest(".platform-btn");
+  if (!btn) return;
+  document.querySelectorAll(".platform-btn").forEach((node) => {
+    const active = node === btn && btn.dataset.platform === "instagram";
+    node.classList.toggle("is-active", node.dataset.platform === "instagram");
+    node.setAttribute("aria-pressed", node.dataset.platform === "instagram" ? "true" : "false");
+  });
+  if (btn.dataset.platform === "instagram") closeDrawer();
+});
+
+document.getElementById("drawerCats").addEventListener("click", (event) => {
+  const btn = event.target.closest(".drawer-cat[data-cat]");
+  if (!btn) return;
+  const cat = btn.dataset.cat;
+  closeDrawer();
+  if (cat === "premium") {
+    openPremium();
+    return;
+  }
+  closePremium(true);
+  state.category = cat;
+  state.tab = cat === "3L" ? "3" : "4";
+  syncDrawerActive();
+  loadList(true);
+});
+
+premiumFab.addEventListener("click", openPremium);
+document.getElementById("premiumClose").addEventListener("click", () => closePremium());
+document.getElementById("premiumCloseAlt").addEventListener("click", () => closePremium());
+
+window.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  if (!editSheet.hidden) closeEditor();
+  else if (!premiumView.hidden) closePremium();
+  else if (document.body.classList.contains("drawer-open")) closeDrawer();
+});
+
+window.addEventListener("scroll", () => {
+  if (state.loading || state.offset >= state.total) return;
+  if (adminApp.classList.contains("hidden")) return;
+  if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 240) {
+    loadList(false);
+  }
+}, { passive: true });
 
 async function tryTelegramLogin() {
   const initData = window.Telegram?.WebApp?.initData;
@@ -567,6 +815,8 @@ async function tryTelegramLogin() {
     return false;
   }
 }
+
+syncDrawerActive();
 
 const session = await api("/api/admin/session");
 if (session.data.authenticated) {

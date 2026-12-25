@@ -14,118 +14,175 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body class="admin-mode">
-  <div class="page admin-page">
-    <header class="top admin-top">
-      <div class="brand">
-        <img src="/instagram.svg" alt="" width="36" height="36" />
-        <div>
-          <div class="admin-title-row">
-            <h1>Admin panel</h1>
-            <span class="admin-mode-badge" id="adminModeBadge">ADMIN REJIMI</span>
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <p class="drawer-kicker">IGusr</p>
+    <h2 class="drawer-title">Platformalar</h2>
+    <div class="platform-row" id="platformRow">
+      <button class="platform-btn is-active" type="button" data-platform="instagram" aria-label="Instagram" aria-pressed="true">
+        <img src="/assets/platforms/instagram.jpg" alt="Instagram" />
+      </button>
+      <button class="platform-btn" type="button" data-platform="telegram" aria-label="Telegram" aria-pressed="false">
+        <img src="/assets/platforms/telegram.jpg" alt="Telegram" />
+      </button>
+      <button class="platform-btn" type="button" data-platform="whatsapp" aria-label="WhatsApp" aria-pressed="false">
+        <img src="/assets/platforms/whatsapp.jpg" alt="WhatsApp" />
+      </button>
+      <button class="platform-btn" type="button" data-platform="youtube" aria-label="YouTube" aria-pressed="false">
+        <img src="/assets/platforms/youtube.jpg" alt="YouTube" />
+      </button>
+      <button class="platform-btn" type="button" data-platform="facebook" aria-label="Facebook" aria-pressed="false">
+        <img src="/assets/platforms/facebook.jpg" alt="Facebook" />
+      </button>
+      <button class="platform-btn" type="button" data-platform="tiktok" aria-label="TikTok" aria-pressed="false">
+        <img src="/assets/platforms/tiktok.jpg" alt="TikTok" />
+      </button>
+    </div>
+    <div class="drawer-cats" id="drawerCats">
+      <button class="drawer-cat" type="button" data-cat="3L">3L</button>
+      <button class="drawer-cat is-active" type="button" data-cat="4L">4L</button>
+      <button class="drawer-cat" type="button" data-cat="premium">Premium</button>
+      <button class="drawer-cat hidden" id="logoutBtn" type="button">Chiqish</button>
+    </div>
+  </aside>
+
+  <div class="app-shell" id="appShell">
+    <div class="page admin-page">
+      <header class="top">
+        <button class="menu-btn" id="menuBtn" type="button" aria-label="Menyu" aria-expanded="false" aria-controls="drawer">
+          <span></span><span></span><span></span>
+        </button>
+        <div class="brand">
+          <img class="brand-logo" src="/assets/icons/header-logo-gold.png" alt="" width="36" height="36" />
+          <div class="brand-copy">
+            <h1>Raqamli Mahsulot</h1>
+            <p>Admin rejimi · tahrirlash</p>
           </div>
-          <p>Kartochkani bosing — tahrirlash oynasi ochiladi</p>
         </div>
-      </div>
-      <div class="admin-top-actions">
-        <a class="buyer-view-btn" id="buyerViewBtn" href="/">Xaridor ko‘rinishi</a>
-        <button class="theme-toggle hidden" id="logoutBtn" type="button">Chiqish</button>
-      </div>
-    </header>
+        <a class="admin-top-btn" id="buyerViewBtn" href="/">Xaridor ko‘rinishi</a>
+      </header>
 
-    <section class="toolbar" id="loginCard">
-      <h2>Kirish</h2>
-      <p class="muted" id="loginHint">Admin parolini kiriting. Do‘kon sahifasi ochiq qoladi.</p>
-      <form id="loginForm" class="admin-form">
-        <label>Parol <input id="passwordInput" type="password" autocomplete="current-password" /></label>
-        <button class="contact" type="submit">Kirish</button>
-      </form>
-      <p class="error hidden" id="loginError">Parol noto‘g‘ri yoki panel hali sozlanmagan.</p>
-    </section>
-
-    <section class="hidden" id="adminApp">
-      <div class="admin-toolbar-row">
-        <button class="admin-tool-btn" id="toggleAddBtn" type="button">+ Yangi username</button>
-        <button class="admin-tool-btn" id="toggleBulkBtn" type="button">Ommaviy narx</button>
-        <button class="admin-tool-btn" id="togglePayBtn" type="button">To‘lov rekvizitlari</button>
-      </div>
-
-      <section class="toolbar hidden" id="addPanel">
-        <h2>Yangi username</h2>
-        <p class="muted pin-hint">A–Z tartibida 1-qator #1 do‘konda birinchi chiqadi. Premium uchun narx ixtiyoriy.</p>
-        <form id="addForm" class="admin-form grid-form">
-          <label>Username <input name="username" required maxlength="30" /></label>
-          <label>Narx <input name="price" inputmode="decimal" placeholder="Premium uchun bo‘sh qoldirish mumkin" /></label>
-          <label>Eski narx <input name="old_price" inputmode="decimal" /></label>
-          <label>1-qator tartibi (ixtiyoriy) <input name="pin_rank" inputmode="numeric" placeholder="—" /></label>
-          <label class="admin-check"><input name="is_premium" type="checkbox" /> Premium</label>
-          <button class="contact" type="submit">Qo‘shish</button>
+      <section class="toolbar" id="loginCard">
+        <h2>Kirish</h2>
+        <p class="muted" id="loginHint">Admin parolini kiriting. Do‘kon sahifasi ochiq qoladi.</p>
+        <form id="loginForm" class="admin-form">
+          <label>Parol <input id="passwordInput" type="password" autocomplete="current-password" /></label>
+          <button class="contact" type="submit">Kirish</button>
         </form>
-        <p class="form-status hidden" id="addStatus" role="status"></p>
+        <p class="error hidden" id="loginError">Parol noto‘g‘ri yoki panel hali sozlanmagan.</p>
       </section>
 
-      <section class="toolbar admin-bulk hidden" id="bulkPanel">
-        <h2>Ommaviy narx</h2>
-        <form id="bulkForm" class="admin-form grid-form">
-          <label>Min narx <input name="min" required inputmode="decimal" /></label>
-          <label>Max narx <input name="max" required inputmode="decimal" /></label>
-          <label>Amal
-            <select name="mode">
-              <option value="add">+$ qo‘shish</option>
-              <option value="subtract">-$ ayirish</option>
-              <option value="percent">% o‘zgartirish</option>
-            </select>
-          </label>
-          <label>Qiymat <input name="amount" required inputmode="decimal" /></label>
-          <button class="more" type="submit">Ko‘rib chiqish</button>
-        </form>
-        <div id="bulkPreview" class="hidden">
-          <p id="bulkPreviewText"></p>
-          <ul id="bulkSample"></ul>
-          <button class="contact" id="bulkConfirm" type="button">Tasdiqlash</button>
+      <section class="hidden" id="adminApp">
+        <section class="toolbar admin-actions" aria-label="Admin amallari">
+          <div class="admin-action-row">
+            <button class="admin-tool-btn" id="toggleAddBtn" type="button">+ Username qo‘shish</button>
+            <button class="admin-tool-btn" id="togglePayBtn" type="button">Rekvizitlarni tahrirlash</button>
+            <button class="admin-tool-btn" id="toggleBulkBtn" type="button">Ommaviy narx</button>
+          </div>
+          <div class="admin-search-panel hidden" id="adminSearchPanel">
+            <label class="search">
+              <span class="sr-only">Username qidirish</span>
+              <input id="adminSearch" type="search" placeholder="Username qidirish..." autocomplete="off" />
+            </label>
+            <div class="filters">
+              <label class="sort">Holat
+                <select id="adminStatus">
+                  <option value="available" selected>Sotuvda</option>
+                  <option value="">Barchasi</option>
+                  <option value="sold">Sotilgan</option>
+                  <option value="pinned">Pin</option>
+                </select>
+              </label>
+              <div class="pattern-row" id="adminPatternRow" role="group" aria-label="Username turi">
+                <button class="pattern-btn" type="button" data-pattern="L" aria-label="Faqat harflar" title="Faqat harflar">L</button>
+                <button class="pattern-btn" type="button" data-pattern="N" aria-label="Faqat raqamlar" title="Faqat raqamlar">N</button>
+                <button class="pattern-btn" type="button" data-pattern="M" aria-label="Aralash" title="Aralash">M</button>
+                <button class="pattern-btn" type="button" data-pattern="NL" aria-label="1 harf + 3 raqam" title="1 harf + 3 raqam">NL</button>
+              </div>
+            </div>
+          </div>
+          <div class="toolbar-foot">
+            <div class="admin-count-meta">
+              <p class="count" id="adminCount">Yuklanmoqda...</p>
+              <p class="count" id="adminPinCount">Pin: 0</p>
+            </div>
+            <button class="admin-search-toggle" id="searchToggleBtn" type="button" aria-expanded="false" aria-controls="adminSearchPanel">Qidirish</button>
+          </div>
+        </section>
+
+        <section class="toolbar hidden" id="addPanel">
+          <h2>Yangi username</h2>
+          <p class="muted pin-hint">A–Z tartibida 1-qator #1 do‘konda birinchi chiqadi. Premium uchun narx ixtiyoriy.</p>
+          <form id="addForm" class="admin-form grid-form">
+            <label>Username <input name="username" required maxlength="30" /></label>
+            <label>Narx <input name="price" inputmode="decimal" placeholder="Premium uchun bo‘sh qoldirish mumkin" /></label>
+            <label>Eski narx <input name="old_price" inputmode="decimal" /></label>
+            <label>1-qator tartibi (ixtiyoriy) <input name="pin_rank" inputmode="numeric" placeholder="—" /></label>
+            <label class="admin-check"><input name="is_premium" type="checkbox" /> Premium</label>
+            <button class="contact" type="submit">Qo‘shish</button>
+          </form>
+          <p class="form-status hidden" id="addStatus" role="status"></p>
+        </section>
+
+        <section class="toolbar admin-bulk hidden" id="bulkPanel">
+          <h2>Ommaviy narx</h2>
+          <form id="bulkForm" class="admin-form grid-form">
+            <label>Min narx <input name="min" required inputmode="decimal" /></label>
+            <label>Max narx <input name="max" required inputmode="decimal" /></label>
+            <label>Amal
+              <select name="mode">
+                <option value="add">+$ qo‘shish</option>
+                <option value="subtract">-$ ayirish</option>
+                <option value="percent">% o‘zgartirish</option>
+              </select>
+            </label>
+            <label>Qiymat <input name="amount" required inputmode="decimal" /></label>
+            <button class="more" type="submit">Ko‘rib chiqish</button>
+          </form>
+          <div id="bulkPreview" class="hidden">
+            <p id="bulkPreviewText"></p>
+            <ul id="bulkSample"></ul>
+            <button class="contact" id="bulkConfirm" type="button">Tasdiqlash</button>
+          </div>
+        </section>
+
+        <section class="toolbar admin-bulk admin-pay hidden" id="payPanel">
+          <h2>To‘lov rekvizitlari</h2>
+          <div id="payAdminList" class="pay-admin-list"></div>
+        </section>
+
+        <main id="adminList" class="grid" aria-live="polite"></main>
+        <p class="empty hidden" id="adminEmpty">Hech narsa topilmadi</p>
+        <div class="more-wrap">
+          <button class="more hidden" id="adminMore" type="button">Ko‘proq yuklash</button>
         </div>
       </section>
-
-      <section class="toolbar admin-bulk admin-pay hidden" id="payPanel">
-        <h2>To‘lov rekvizitlari</h2>
-        <div id="payAdminList" class="pay-admin-list"></div>
-      </section>
-
-      <section class="toolbar admin-filters">
-        <div class="admin-tabs" id="adminTabs" role="tablist" aria-label="Katalog filtri">
-          <button class="admin-tab is-active" type="button" data-tab="all" role="tab" aria-selected="true">Barchasi</button>
-          <button class="admin-tab" type="button" data-tab="4" role="tab" aria-selected="false">4L</button>
-          <button class="admin-tab" type="button" data-tab="3" role="tab" aria-selected="false">3L</button>
-          <button class="admin-tab" type="button" data-tab="premium" role="tab" aria-selected="false">Premium</button>
-        </div>
-        <div class="filters">
-          <label class="search grow">Qidiruv <input id="adminSearch" type="search" placeholder="Username..." /></label>
-          <label class="sort">Holat
-            <select id="adminStatus">
-              <option value="">Barchasi</option>
-              <option value="available">Sotuvda</option>
-              <option value="sold">Sotilgan</option>
-              <option value="pinned">1-qatordagilar</option>
-            </select>
-          </label>
-        </div>
-        <div class="pattern-row admin-pattern-row" id="adminPatternRow" role="group" aria-label="Username turi">
-          <button class="pattern-btn" type="button" data-pattern="L" aria-label="Faqat harflar" title="Faqat harflar">L</button>
-          <button class="pattern-btn" type="button" data-pattern="N" aria-label="Faqat raqamlar" title="Faqat raqamlar">N</button>
-          <button class="pattern-btn" type="button" data-pattern="M" aria-label="Aralash" title="Aralash">M</button>
-          <button class="pattern-btn" type="button" data-pattern="NL" aria-label="1 harf + 3 raqam" title="1 harf + 3 raqam">NL</button>
-        </div>
-        <div class="admin-count-row">
-          <p class="count" id="adminCount"></p>
-          <p class="count" id="adminPinCount">Pinlanganlar: 0</p>
-        </div>
-      </section>
-
-      <div class="admin-grid" id="adminList"></div>
-      <div class="more-wrap">
-        <button class="more hidden" id="adminMore" type="button">Ko‘proq yuklash</button>
-      </div>
-    </section>
+    </div>
+    <button class="drawer-shield" id="drawerShield" type="button" hidden aria-label="Menyuni yopish"></button>
   </div>
+
+  <button class="premium-fab crown-fab hidden" id="premiumFab" type="button" aria-label="Premium">
+    <span class="premium-fab-halo" aria-hidden="true"></span>
+    <img src="/assets/icons/premium-logo-gold.png" alt="" width="34" height="34" />
+  </button>
+
+  <section class="premium-view" id="premiumView" hidden aria-hidden="true">
+    <div class="premium-aurora" aria-hidden="true">
+      <span class="aurora aurora-a"></span>
+      <span class="aurora aurora-b"></span>
+      <span class="aurora aurora-c"></span>
+    </div>
+    <div class="premium-shell">
+      <header class="premium-head">
+        <button class="premium-close" id="premiumClose" type="button" aria-label="Orqaga">←</button>
+        <div class="premium-title">
+          <img src="/assets/icons/premium-logo-gold.png" alt="" width="28" height="28" />
+          <h2>Premium</h2>
+        </div>
+        <button class="premium-close" id="premiumCloseAlt" type="button" aria-label="Yopish">×</button>
+      </header>
+      <div class="premium-grid" id="premiumGrid"></div>
+    </div>
+  </section>
 
   <div class="admin-edit-sheet" id="editSheet" hidden>
     <div class="admin-edit-panel" role="dialog" aria-modal="true" aria-labelledby="editSheetTitle">
