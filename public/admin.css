@@ -1,13 +1,31 @@
 .admin-mode { background: #0b0b0d; }
 .admin-page h2 { margin: 0 0 10px; font-size: 1.05rem; color: var(--accent-strong); }
 .admin-page, .admin-page .toolbar, .admin-page .grid, .admin-page .card { min-width: 0; max-width: 100%; }
-.admin-page .brand h1 { white-space: nowrap; }
+.admin-page .top {
+  gap: 8px;
+  align-items: flex-start;
+}
+.admin-page .brand {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.admin-page .brand-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.admin-page .brand h1 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: clamp(0.86rem, 3.5vw, 1.15rem);
+  line-height: 1.15;
+}
 .admin-page .brand p { max-width: 16rem; }
 .admin-page .admin-top-btn {
+  flex-shrink: 0;
   white-space: nowrap;
-  max-width: 46vw;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  max-width: none;
+  overflow: visible;
+  text-overflow: unset;
 }
 .admin-action-row {
   display: flex;
@@ -297,8 +315,29 @@
 }
 body.admin-edit-open { overflow: hidden; }
 #logoutBtn { margin-top: 8px; }
+@media (max-width: 430px) {
+  .admin-page .top { gap: 8px; }
+  .admin-page .brand { gap: 6px; }
+  .admin-page .brand-logo,
+  .admin-page .brand img { width: 30px; height: 30px; }
+  .admin-page .menu-btn { width: 36px; height: 36px; }
+  .admin-page .brand h1 { font-size: clamp(0.8rem, 3.4vw, 0.98rem); }
+  .admin-page .brand p { font-size: 0.68rem; }
+  .admin-page .admin-top-btn {
+    padding: 6px 7px;
+    font-size: 0.62rem;
+    letter-spacing: 0;
+    margin-top: 1px;
+  }
+}
 @media (max-width: 359px) {
-  .admin-page .admin-top-btn { font-size: 0.62rem; padding: 6px 7px; max-width: 42vw; }
+  .admin-page .top { gap: 8px; }
+  .admin-page .brand { gap: 5px; }
+  .admin-page .brand-logo,
+  .admin-page .brand img { width: 26px; height: 26px; }
+  .admin-page .menu-btn { width: 32px; height: 32px; }
+  .admin-page .brand h1 { font-size: 0.76rem; }
+  .admin-page .admin-top-btn { font-size: 0.56rem; padding: 5px 6px; }
   .admin-tool-btn { padding: 7px 8px; font-size: 0.72rem; }
   .admin-premium-mark { width: 9px; height: 9px; top: 3px; right: 3px; }
   .admin-sold-pill { font-size: 0.46rem; bottom: 3px; }

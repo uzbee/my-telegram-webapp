@@ -15,6 +15,32 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+async function assertAdminHeaderGap(page, width) {
+  const boxes = await page.evaluate(() => {
+    const title = document.querySelector(".admin-page .brand h1")?.getBoundingClientRect();
+    const button = document.getElementById("buyerViewBtn")?.getBoundingClientRect();
+    return {
+      title: title ? { left: title.left, right: title.right, top: title.top, bottom: title.bottom } : null,
+      button: button ? { left: button.left, right: button.right, top: button.top, bottom: button.bottom } : null,
+      text: document.getElementById("buyerViewBtn")?.textContent || "",
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    };
+  });
+  assert(boxes.title && boxes.button, `admin ${width} header boxes missing`);
+  assert(boxes.text.includes("Xaridor ko‘rinishi"), `admin ${width} buyer label ${boxes.text}`);
+  const separatedHorizontally = boxes.title.right <= boxes.button.left - 6
+    || boxes.button.right <= boxes.title.left - 6;
+  const separatedVertically = boxes.title.bottom <= boxes.button.top
+    || boxes.button.bottom <= boxes.title.top;
+  assert(
+    separatedHorizontally || separatedVertically,
+    `admin ${width} header overlap title.right=${boxes.title.right} button.left=${boxes.button.left}`,
+  );
+  assert(boxes.scrollWidth <= boxes.innerWidth, `admin ${width} header overflow ${boxes.scrollWidth}`);
+  console.log(`admin ${width} header gap: title.right=${boxes.title.right.toFixed(1)} button.left=${boxes.button.left.toFixed(1)}`);
+}
+
 async function json(path, options) {
   const res = await fetch(`${base}${path}`, options);
   const data = await res.json().catch(() => ({}));
@@ -1184,7 +1210,7 @@ assert(deleted.ok, "cleanup created username failed");
   assert(!layout.cartFab, "admin should not render My Order");
   assert(layout.badge, "admin cards should reuse Instagram badge");
   assert(layout.searchHidden, "admin search should start collapsed");
-  assert(layout.buyer.includes("Xaridor"), "admin buyer view label");
+  assert(layout.buyer.includes("Xaridor ko‘rinishi"), "admin buyer view label");
 
   await page.locator("#adminList .card").first().click();
   await page.waitForSelector("#editSheet:not([hidden])");
@@ -1221,6 +1247,7 @@ assert(deleted.ok, "cleanup created username failed");
   assert(await page.locator("#editUsername").inputValue() === "c77r", "premium card should open admin editor");
   await page.locator("#editClose").click();
 
+  await assertAdminHeaderGap(page, 390);
   await page.close();
 
   for (const size of [
@@ -1242,6 +1269,7 @@ assert(deleted.ok, "cleanup created username failed");
     }));
     assert(overflow.scrollWidth <= overflow.innerWidth, `admin ${size.width} overflow ${overflow.scrollWidth}`);
     assert(overflow.columns === 4, `admin ${size.width} columns ${overflow.columns}`);
+    await assertAdminHeaderGap(sized, size.width);
     await sized.close();
   }
   await browser.close();
