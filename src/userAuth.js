@@ -6,15 +6,30 @@ import { hashToken, readCookie } from "./auth.js";
 const scrypt = promisify(scryptCb);
 
 export const USER_SESSION_COOKIE = "user_session";
-const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_MS = 365 * 24 * 60 * 60 * 1000;
+const SESSION_MAX_AGE_SEC = 365 * 24 * 60 * 60;
 const SCRYPT_KEYLEN = 64;
 const MAX_ATTEMPTS = 10;
 const WINDOW_MS = 15 * 60 * 1000;
 export const MAX_IMAGE_CHARS = 180_000;
 export const DEFAULT_BIO = "4 belgili Instagram username’lar. Savol bo‘lsa @CAbror ga yozing.";
+export const ACCOUNT_USERNAME_MAX = 30;
+
+export function normalizeAccountUsername(value) {
+  if (typeof value !== "string") return "";
+  return value.trim().replace(/^@+/, "").trim();
+}
+
+export function accountUsernameIssue(value) {
+  const username = normalizeAccountUsername(value);
+  if (!username) return "empty_username";
+  if (username.length > ACCOUNT_USERNAME_MAX) return "username_too_long";
+  if (!/^[A-Za-z0-9._]+$/.test(username)) return "username_invalid_chars";
+  return null;
+}
 
 export function accountUsernameOk(value) {
-  return typeof value === "string" && /^[A-Za-z0-9._]{3,24}$/.test(value);
+  return accountUsernameIssue(value) == null;
 }
 
 export function passwordOk(value) {
@@ -25,10 +40,34 @@ export function bioOk(value) {
   return typeof value === "string" && value.length <= 160;
 }
 
+export function imageDataIssue(value) {
+  if (typeof value !== "string" || value.length < 32) return "invalid_input";
+  if (value.length > MAX_IMAGE_CHARS) return "image_too_large";
+  if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(value)) return "invalid_input";
+  return null;
+}
+
 export function imageDataOk(value) {
-  if (typeof value !== "string") return false;
-  if (value.length < 32 || value.length > MAX_IMAGE_CHARS) return false;
-  return /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(value);
+  return imageDataIssue(value) == null;
+}
+
+export function isUniqueViolation(error) {
+  const code = String(error?.code ?? "");
+  const message = String(error?.message ?? error ?? "");
+  return code === "23505"
+    || code === "SQLITE_CONSTRAINT_UNIQUE"
+    || code === "SQLITE_CONSTRAINT"
+    || /unique constraint/i.test(message)
+    || /UNIQUE constraint failed/i.test(message);
+}
+
+export function autoLoginEnabled(value) {
+  return value === true || value === 1 || value === "1" || value === "t" || value === "true";
+}
+
+export function telegramAutoLoginFlag(enabled) {
+  if (dialect === "postgres") return Boolean(enabled);
+  return enabled ? 1 : 0;
 }
 
 export async function hashPassword(password) {
@@ -64,6 +103,7 @@ export function setUserSessionCookie(req, res, token, expiresAt) {
     "Path=/",
     "HttpOnly",
     "SameSite=Lax",
+    `Max-Age=${SESSION_MAX_AGE_SEC}`,
     `Expires=${expiresAt.toUTCString()}`,
   ];
   if (cookieSecure(req)) parts.push("Secure");
@@ -74,6 +114,20 @@ export function clearUserSessionCookie(req, res) {
   const parts = [`${USER_SESSION_COOKIE}=`, "Path=/", "HttpOnly", "SameSite=Lax", "Max-Age=0"];
   if (cookieSecure(req)) parts.push("Secure");
   res.setHeader("Set-Cookie", parts.join("; "));
+}
+
+export function readBearerToken(req) {
+  const header = String(req.headers.authorization ?? "");
+  const match = header.match(/^Bearer\s+(\S+)/i);
+  return match ? match[1].trim() : "";
+}
+
+export function readRequestInitData(req) {
+  if (typeof req.body?.initData === "string" && req.body.initData.trim()) {
+    return req.body.initData;
+  }
+  const header = req.headers["x-telegram-init-data"];
+  return typeof header === "string" ? header : "";
 }
 
 export async function createUserSession(userId) {
@@ -90,6 +144,16 @@ export async function createUserSession(userId) {
     await sql("delete from user_sessions where expires_at < ?", [nowIso()]);
   }
   return { token, expiresAt };
+}
+
+export async function touchUserSession(token) {
+  if (!token) return null;
+  const expiresAt = new Date(Date.now() + SESSION_MS);
+  await sql("update user_sessions set expires_at = ? where token_hash = ?", [
+    expiresAt.toISOString(),
+    hashToken(token),
+  ]);
+  return expiresAt;
 }
 
 export async function destroyUserSession(token) {
@@ -162,13 +226,44 @@ export function publicUser(row, highlights = []) {
   };
 }
 
+const USER_COLUMNS = "id, username, username_key, bio, avatar_data, avatar_edited, telegram_user_id, telegram_auto_login";
+
 export async function loadUserById(id) {
   const rows = await sql(
-    `select id, username, username_key, bio, avatar_data, avatar_edited
-     from users where id = ?`,
+    `select ${USER_COLUMNS} from users where id = ?`,
     [id],
   );
   return rows[0] ?? null;
+}
+
+export async function loadUserByTelegramId(telegramUserId) {
+  if (!telegramUserId) return null;
+  const rows = await sql(
+    `select ${USER_COLUMNS} from users where telegram_user_id = ?`,
+    [String(telegramUserId)],
+  );
+  return rows[0] ?? null;
+}
+
+export async function linkTelegramUser(userId, telegramUserId) {
+  if (!userId || telegramUserId == null || telegramUserId === "") return;
+  const tgId = String(telegramUserId);
+  await sql(
+    "update users set telegram_user_id = null, updated_at = ? where telegram_user_id = ? and id <> ?",
+    [nowIso(), tgId, userId],
+  );
+  await sql(
+    "update users set telegram_user_id = ?, telegram_auto_login = ?, updated_at = ? where id = ?",
+    [tgId, telegramAutoLoginFlag(true), nowIso(), userId],
+  );
+}
+
+export async function setTelegramAutoLogin(userId, enabled) {
+  if (!userId) return;
+  await sql(
+    "update users set telegram_auto_login = ?, updated_at = ? where id = ?",
+    [telegramAutoLoginFlag(enabled), nowIso(), userId],
+  );
 }
 
 export async function loadHighlights(userId) {
@@ -178,18 +273,35 @@ export async function loadHighlights(userId) {
   );
 }
 
+export async function resolveUserSession(req, res, { refreshCookie = true } = {}) {
+  const cookieToken = readCookie(req, USER_SESSION_COOKIE) || "";
+  const bearerToken = readBearerToken(req);
+  const candidates = [];
+  if (cookieToken) candidates.push(cookieToken);
+  if (bearerToken && bearerToken !== cookieToken) candidates.push(bearerToken);
+
+  for (const token of candidates) {
+    const userId = await userIdFromSession(token);
+    if (!userId) continue;
+    const user = await loadUserById(userId);
+    if (!user) continue;
+    const expiresAt = await touchUserSession(token);
+    if (refreshCookie && expiresAt) {
+      setUserSessionCookie(req, res, token, expiresAt);
+    }
+    return { user, token, source: token === cookieToken ? "cookie" : "bearer" };
+  }
+  return { user: null, token: null, source: null };
+}
+
 export async function requireUser(req, res, next) {
-  const userId = await userIdFromSession(readCookie(req, USER_SESSION_COOKIE));
-  if (!userId) {
+  const resolved = await resolveUserSession(req, res);
+  if (!resolved.user) {
     res.setHeader("Cache-Control", "no-store");
     return res.status(401).json({ error: "unauthorized" });
   }
-  const user = await loadUserById(userId);
-  if (!user) {
-    res.setHeader("Cache-Control", "no-store");
-    return res.status(401).json({ error: "unauthorized" });
-  }
-  req.user = user;
+  req.user = resolved.user;
+  req.userSessionToken = resolved.token;
   return next();
 }
 

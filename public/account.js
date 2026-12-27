@@ -2,6 +2,7 @@
   const BOT_URL = "https://t.me/Tahlilbek_bot";
   const SHARE_TEXT = "Raqamli Mahsulot — username do‘koni";
   const DEFAULT_AVATAR = "/assets/icons/header-logo-gold.png";
+  const TOKEN_KEY = "igusr_user_session";
   const authGate = document.getElementById("authGate");
   const authCard = document.getElementById("authCard");
   const authChecking = document.getElementById("authChecking");
@@ -32,14 +33,131 @@
   const reelsTab = document.getElementById("reelsTab");
   const gridTab = document.getElementById("gridTab");
 
+  const ERROR_MESSAGES = {
+    empty_username: "Username kiriting.",
+    username_too_long: "Username 30 belgidan oshmasin.",
+    username_invalid_chars: "Username faqat harf, raqam, nuqta va pastki chiziqdan iborat bo‘lsin.",
+    exists: "Bu username band. Boshqasini tanlang.",
+    bio_too_long: "Bio 160 belgidan oshmasin.",
+    avatar_already_edited: "Profil rasmini faqat 1 marta o‘zgartirish mumkin.",
+    avatar_locked: "Profil rasmini faqat 1 marta o‘zgartirish mumkin.",
+    image_too_large: "Rasm juda katta. Boshqa rasm tanlang.",
+    invalid_password: "Parol kamida 6 belgi bo‘lsin.",
+    invalid_input: "Ma’lumotlarni tekshirib qayta saqlang.",
+    unauthorized: "Username yoki parol noto‘g‘ri.",
+    too_many_attempts: "Juda ko‘p urinish. Biroz kuting.",
+    highlights_full: "Faqat 3 ta highlight qo‘yish mumkin.",
+  };
+
   let mode = "login";
   let currentUser = null;
+  let sessionToken = "";
   let toastTimer = 0;
 
   function showError(node, message) {
     if (!node) return;
     node.textContent = message || "";
     node.classList.toggle("hidden", !message);
+  }
+
+  function messageFor(error, fallback) {
+    return ERROR_MESSAGES[error] || fallback;
+  }
+
+  function normalizeUsername(value) {
+    return String(value || "").trim().replace(/^@+/, "").trim();
+  }
+
+  function usernameIssue(value) {
+    const username = normalizeUsername(value);
+    if (!username) return "empty_username";
+    if (username.length > 30) return "username_too_long";
+    if (!/^[A-Za-z0-9._]+$/.test(username)) return "username_invalid_chars";
+    return null;
+  }
+
+  function telegramInitData() {
+    return window.Telegram?.WebApp?.initData || "";
+  }
+
+  function cloudStorage() {
+    return window.Telegram?.WebApp?.CloudStorage || null;
+  }
+
+  function withTimeout(promise, ms, fallback) {
+    return Promise.race([
+      promise,
+      new Promise((resolve) => {
+        window.setTimeout(() => resolve(fallback), ms);
+      }),
+    ]);
+  }
+
+  function cloudGet(key) {
+    const store = cloudStorage();
+    if (!store?.getItem) return Promise.resolve("");
+    return withTimeout(new Promise((resolve) => {
+      try {
+        store.getItem(key, (error, value) => resolve(error ? "" : String(value || "")));
+      } catch {
+        resolve("");
+      }
+    }), 900, "");
+  }
+
+  function cloudSet(key, value) {
+    const store = cloudStorage();
+    if (!store?.setItem) return Promise.resolve();
+    return withTimeout(new Promise((resolve) => {
+      try {
+        store.setItem(key, value, () => resolve());
+      } catch {
+        resolve();
+      }
+    }), 900);
+  }
+
+  function cloudRemove(key) {
+    const store = cloudStorage();
+    if (!store?.removeItem) return Promise.resolve();
+    return withTimeout(new Promise((resolve) => {
+      try {
+        store.removeItem(key, () => resolve());
+      } catch {
+        resolve();
+      }
+    }), 900);
+  }
+
+  async function readStoredToken() {
+    try {
+      const local = localStorage.getItem(TOKEN_KEY) || "";
+      if (local) return local;
+    } catch {
+      // Ignore storage access errors in locked-down WebViews.
+    }
+    return cloudGet(TOKEN_KEY);
+  }
+
+  async function persistToken(token) {
+    sessionToken = token || "";
+    if (!sessionToken) return;
+    try {
+      localStorage.setItem(TOKEN_KEY, sessionToken);
+    } catch {
+      // Continue with CloudStorage if localStorage is blocked.
+    }
+    await cloudSet(TOKEN_KEY, sessionToken);
+  }
+
+  async function clearStoredToken() {
+    sessionToken = "";
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+    } catch {
+      // Ignore storage access errors.
+    }
+    await cloudRemove(TOKEN_KEY);
   }
 
   function setMode(next) {
@@ -56,12 +174,21 @@
   }
 
   async function api(path, options = {}) {
+    const headers = { "content-type": "application/json", ...(options.headers || {}) };
+    if (sessionToken && !headers.Authorization) {
+      headers.Authorization = `Bearer ${sessionToken}`;
+    }
+    const initData = telegramInitData();
+    if (initData && !headers["X-Telegram-Init-Data"]) {
+      headers["X-Telegram-Init-Data"] = initData;
+    }
     const res = await fetch(path, {
       credentials: "same-origin",
-      headers: { "content-type": "application/json", ...(options.headers || {}) },
       ...options,
+      headers,
     });
     const data = await res.json().catch(() => ({}));
+    if (data?.token) await persistToken(data.token);
     return { res, data };
   }
 
@@ -124,6 +251,13 @@
     authChecking?.classList.add("hidden");
     authCard?.classList.remove("hidden");
     currentUser = null;
+  }
+
+  function keepChecking() {
+    document.body.classList.add("auth-locked");
+    authGate?.classList.remove("hidden");
+    authChecking?.classList.remove("hidden");
+    authCard?.classList.add("hidden");
   }
 
   async function compressImage(file, maxSide = 280, quality = 0.72) {
@@ -194,27 +328,51 @@
     gridTab?.setAttribute("aria-pressed", open ? "false" : "true");
   }
 
+  async function restoreSession() {
+    sessionToken = await readStoredToken();
+    const first = await api("/api/auth/session");
+    if (first.res.ok && first.data.authenticated && first.data.user) return first.data;
+    const initData = telegramInitData();
+    if (!initData) return null;
+    const restored = await api("/api/auth/session", {
+      method: "POST",
+      body: JSON.stringify({ initData }),
+    });
+    if (restored.res.ok && restored.data.authenticated && restored.data.user) return restored.data;
+    return null;
+  }
+
   authTabLogin?.addEventListener("click", () => setMode("login"));
   authTabRegister?.addEventListener("click", () => setMode("register"));
 
   authForm?.addEventListener("submit", async (event) => {
     event.preventDefault();
     showError(authError, "");
-    const username = authUsername.value.trim();
+    const username = normalizeUsername(authUsername.value);
     const password = authPassword.value;
+    const issue = usernameIssue(username);
+    if (issue) {
+      showError(authError, messageFor(issue));
+      return;
+    }
+    if (mode === "register" && (password.length < 6 || password.length > 72)) {
+      showError(authError, messageFor("invalid_password"));
+      return;
+    }
     const path = mode === "register" ? "/api/auth/register" : "/api/auth/login";
     try {
       const { res, data } = await api(path, {
         method: "POST",
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, initData: telegramInitData() }),
       });
       if (!res.ok) {
-        if (res.status === 409) showError(authError, "Bu username band. Boshqasini tanlang.");
-        else if (res.status === 429) showError(authError, "Juda ko‘p urinish. Biroz kuting.");
-        else if (res.status === 400) showError(authError, "Username 3–24 belgi, parol kamida 6 belgi bo‘lsin.");
+        if (res.status === 409) showError(authError, messageFor("exists"));
+        else if (res.status === 429) showError(authError, messageFor("too_many_attempts"));
+        else if (data.error) showError(authError, messageFor(data.error, "Username yoki parol noto‘g‘ri."));
         else showError(authError, "Username yoki parol noto‘g‘ri.");
         return;
       }
+      if (data.token) await persistToken(data.token);
       renderUser(data.user);
       await refreshPosts();
       unlockApp();
@@ -234,16 +392,24 @@
   editForm?.addEventListener("submit", async (event) => {
     event.preventDefault();
     showError(editProfileError, "");
+    const username = normalizeUsername(editUsernameInput.value);
+    const bio = editBioInput.value;
+    const issue = usernameIssue(username);
+    if (issue) {
+      showError(editProfileError, messageFor(issue));
+      return;
+    }
+    if (bio.length > 160) {
+      showError(editProfileError, messageFor("bio_too_long"));
+      return;
+    }
     try {
       const { res, data } = await api("/api/auth/profile", {
         method: "PATCH",
-        body: JSON.stringify({
-          username: editUsernameInput.value.trim(),
-          bio: editBioInput.value,
-        }),
+        body: JSON.stringify({ username, bio }),
       });
       if (!res.ok) {
-        showError(editProfileError, res.status === 409 ? "Bu username band." : "Ma’lumotlarni tekshirib qayta saqlang.");
+        showError(editProfileError, messageFor(data.error, "Ma’lumotlarni tekshirib qayta saqlang."));
         return;
       }
       renderUser(data.user);
@@ -255,9 +421,7 @@
           body: JSON.stringify({ image }),
         });
         if (!avatarRes.res.ok) {
-          showError(editProfileError, avatarRes.res.status === 409
-            ? "Profil rasmini faqat 1 marta o‘zgartirish mumkin."
-            : "Rasm saqlanmadi. Boshqa rasm tanlang.");
+          showError(editProfileError, messageFor(avatarRes.data.error, "Rasm saqlanmadi. Boshqa rasm tanlang."));
           return;
         }
         renderUser(avatarRes.data.user);
@@ -284,7 +448,7 @@
         body: JSON.stringify({ image }),
       });
       if (!res.ok) {
-        showShareToast(res.status === 409 ? "Faqat 3 ta highlight qo‘yish mumkin." : "Highlight saqlanmadi.");
+        showShareToast(messageFor(data.error, "Highlight saqlanmadi."));
         return;
       }
       renderUser(data.user);
@@ -294,7 +458,12 @@
   });
 
   async function logout() {
-    await api("/api/auth/logout", { method: "POST", body: "{}" });
+    try {
+      await api("/api/auth/logout", { method: "POST", body: "{}" });
+    } catch {
+      // Still clear local credentials if the network request fails.
+    }
+    await clearStoredToken();
     closeEditSheet();
     lockApp();
     setMode("login");
@@ -313,16 +482,18 @@
 
   async function boot() {
     setMode("login");
+    keepChecking();
     try {
-      const { res, data } = await api("/api/auth/session");
-      if (res.ok && data.authenticated && data.user) {
-        renderUser(data.user);
+      const restored = await restoreSession();
+      if (restored?.user) {
+        if (restored.token) await persistToken(restored.token);
+        renderUser(restored.user);
         await refreshPosts();
         unlockApp();
         return;
       }
     } catch {
-      // Stay on the login gate.
+      // Stay on the login gate after the silent check finishes.
     }
     lockApp();
   }
