@@ -128,6 +128,16 @@ function applyTelegram() {
 }
 
 async function revealOwnerAdminButton() {
+  const button = document.getElementById("adminTopBtn");
+  if (!button) return;
+  const show = () => button.classList.remove("hidden");
+  try {
+    const sessionRes = await fetch("/api/admin/session", { credentials: "same-origin" });
+    const session = await sessionRes.json().catch(() => ({}));
+    if (session.authenticated === true) show();
+  } catch {
+    // Keep checking Telegram identity if the admin session probe fails.
+  }
   const initData = window.Telegram?.WebApp?.initData;
   if (!initData) return;
   try {
@@ -138,9 +148,7 @@ async function revealOwnerAdminButton() {
       body: JSON.stringify({ initData }),
     });
     const data = await res.json().catch(() => ({}));
-    if (data.isAdmin === true) {
-      document.getElementById("adminTopBtn")?.classList.remove("hidden");
-    }
+    if (data.isAdmin === true) show();
   } catch {
     // Storefront stays usable if Telegram verification is unavailable.
   }

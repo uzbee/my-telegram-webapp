@@ -17,7 +17,7 @@ npm start
 
 Brauzerda oching: [http://127.0.0.1:3000](http://127.0.0.1:3000)
 
-- Do‘kon: `/` (avval login yoki ro‘yxatdan o‘tish)
+- Do‘kon: `/` (birinchi marta login yoki ro‘yxatdan o‘tish; keyin sessiya cookie, token va Telegram ID orqali saqlanadi)
 - Admin panel: `/admin`
 - Holat tekshiruvi: `/api/health`
 

@@ -180,11 +180,16 @@ assert(storefront.body.includes('id="introWavePath"'), "storefront intro missing
 assert(storefront.body.includes("/assets/igusr-logo.png"), "storefront missing intro logo");
 assert(storefront.body.includes("O‘tkazib yuborish"), "storefront missing skip button");
 assert(storefront.body.includes('id="adminTopBtn"'), "storefront missing owner admin button");
+assert(storefront.body.includes('href="/admin"'), "admin button should open /admin");
+assert(storefront.body.includes("threads-admin-icon"), "storefront missing Threads @ admin icon");
+assert(storefront.body.includes('class="admin-top-btn threads-admin-btn hidden"'), "Threads admin icon should start hidden");
+assert(!storefront.body.includes('id="adminTopBtn" href="/admin">Admin</a>'), "storefront should not show the old Admin pill label");
+assert(storefront.body.includes('aria-label="Admin"'), "Threads admin icon should keep the Admin action label");
 assert(storefront.body.includes('id="menuBtn"'), "storefront missing menu button");
 assert(storefront.body.includes('data-platform="telegram"'), "storefront missing telegram platform");
 assert(storefront.body.includes("/assets/platforms/telegram.jpg"), "telegram logo missing");
 assert(storefront.body.includes('data-cat="3L"'), "storefront missing 3L category");
-assert(storefront.body.includes('class="admin-top-btn hidden"'), "owner admin button should start hidden");
+assert(storefront.body.includes('class="admin-top-btn threads-admin-btn hidden"'), "owner admin button should start hidden");
 assert(storefront.body.includes('class="admin-link" href="/admin"'), "footer admin link missing");
 assert(storefront.body.includes("story-note"), "storefront missing decorative story note");
 assert(storefront.body.includes('id="highlightAddBtn"'), "storefront missing highlight add button");
@@ -377,6 +382,9 @@ async function enterStorefront(page, account) {
   await page.waitForFunction(() => {
     const intro = document.getElementById("intro");
     const card = document.getElementById("authCard");
+    const checking = document.getElementById("authChecking");
+    const checkingVisible = Boolean(checking && !checking.classList.contains("hidden"));
+    if (checkingVisible) return false;
     return Boolean((intro && !intro.hidden) || (card && !card.classList.contains("hidden")));
   }, null, { timeout: 10000 });
   const needsAuth = await page.locator("#authCard").evaluate((node) => !node.classList.contains("hidden")).catch(() => false);
@@ -411,19 +419,47 @@ async function enterStorefront(page, account) {
     headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
     body: JSON.stringify({ username: "ab", password: "123" }),
   });
-  assert(badRegister.status === 400, `short register ${badRegister.status}`);
+  assert(badRegister.status === 400, `short password register ${badRegister.status}`);
+  const badRegisterData = await badRegister.json();
+  assert(badRegisterData.error === "invalid_password", `short password code ${badRegisterData.error}`);
+
+  const emptyName = await fetch(`${base}/api/auth/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    body: JSON.stringify({ username: "@", password: "secret1" }),
+  });
+  assert(emptyName.status === 400, `empty username ${emptyName.status}`);
+  assert((await emptyName.json()).error === "empty_username", "empty username code");
+
+  const badChars = await fetch(`${base}/api/auth/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    body: JSON.stringify({ username: "bad name", password: "secret1" }),
+  });
+  assert(badChars.status === 400, `invalid chars ${badChars.status}`);
+  assert((await badChars.json()).error === "username_invalid_chars", "invalid chars code");
+
+  const tooLong = await fetch(`${base}/api/auth/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    body: JSON.stringify({ username: "a".repeat(31), password: "secret1" }),
+  });
+  assert(tooLong.status === 400, `too long username ${tooLong.status}`);
+  assert((await tooLong.json()).error === "username_too_long", "too long code");
 
   const username = `acct${Date.now()}`;
   const register = await fetch(`${base}/api/auth/register`, {
     method: "POST",
     headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
-    body: JSON.stringify({ username, password: "secret1" }),
+    body: JSON.stringify({ username: `@${username}`, password: "secret1" }),
   });
   assert(register.status === 201, `register ${register.status}`);
   const registerCookie = register.headers.get("set-cookie") || "";
   assert(registerCookie.includes("user_session=") && registerCookie.includes("HttpOnly"), "register cookie");
+  assert(/Max-Age=31536000/.test(registerCookie), `register cookie ttl ${registerCookie}`);
   const registered = await register.json();
-  assert(registered.authenticated === true && registered.user?.username === username, "register payload");
+  assert(registered.authenticated === true && registered.user?.username === username, "register payload strips @");
+  assert(typeof registered.token === "string" && registered.token.length >= 32, "register token");
   assert(!JSON.stringify(registered).includes("secret1"), "register leaked password");
   assert(!JSON.stringify(registered).includes("password_hash"), "register leaked hash");
 
@@ -431,6 +467,17 @@ async function enterStorefront(page, account) {
   const sessionData = await session.json();
   assert(session.ok && sessionData.authenticated === true, "session persist");
   assert(sessionData.user?.username === username, "session username");
+  const sessionCookie = session.headers.get("set-cookie") || "";
+  assert(sessionCookie.includes("user_session="), "session should refresh cookie");
+
+  const bearerSession = await fetch(`${base}/api/auth/session`, {
+    headers: { authorization: `Bearer ${registered.token}` },
+  });
+  const bearerData = await bearerSession.json();
+  assert(bearerSession.ok && bearerData.authenticated === true, "bearer session restore");
+  assert(bearerData.user?.username === username, "bearer session username");
+  const bearerCookie = bearerSession.headers.get("set-cookie") || "";
+  assert(bearerCookie.includes("user_session="), "bearer auth should re-set cookie");
 
   const dup = await fetch(`${base}/api/auth/register`, {
     method: "POST",
@@ -463,6 +510,60 @@ async function enterStorefront(page, account) {
   const profileData = await profile.json();
   assert(profileData.user?.bio === "Neon bio", "bio not saved");
 
+  async function freeShortUsername() {
+    for (const candidate of ["A", "B", "C", "Q", "Z", "ab", "uz"]) {
+      const probe = await fetch(`${base}/api/auth/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+        body: JSON.stringify({ username: candidate, password: "secret1" }),
+      });
+      if (probe.status === 201) {
+        const created = await probe.json();
+        return { username: candidate, token: created.token, cookie: probe.headers.get("set-cookie") || "" };
+      }
+    }
+    return null;
+  }
+
+  const shortAccount = await freeShortUsername();
+  assert(shortAccount, "could not allocate a free short username");
+  const shortPatch = await fetch(`${base}/api/auth/profile`, {
+    method: "PATCH",
+    headers: {
+      "content-type": "application/json",
+      "sec-fetch-site": "same-origin",
+      authorization: `Bearer ${shortAccount.token}`,
+    },
+    body: JSON.stringify({ username: `@${shortAccount.username}`, bio: "Short bio" }),
+  });
+  assert(shortPatch.ok, `short username patch ${shortPatch.status}`);
+  const shortPatchData = await shortPatch.json();
+  assert(shortPatchData.user?.username === shortAccount.username, `short username saved ${shortPatchData.user?.username}`);
+
+  const dupPatch = await fetch(`${base}/api/auth/profile`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", cookie: loginCookie },
+    body: JSON.stringify({ username: shortAccount.username, bio: "Neon bio" }),
+  });
+  assert(dupPatch.status === 409, `duplicate profile username ${dupPatch.status}`);
+  assert((await dupPatch.json()).error === "exists", "duplicate username code");
+
+  const invalidPatch = await fetch(`${base}/api/auth/profile`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", cookie: loginCookie },
+    body: JSON.stringify({ username: "no spaces", bio: "Neon bio" }),
+  });
+  assert(invalidPatch.status === 400, `invalid profile username ${invalidPatch.status}`);
+  assert((await invalidPatch.json()).error === "username_invalid_chars", "profile invalid chars code");
+
+  const longBio = await fetch(`${base}/api/auth/profile`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", cookie: loginCookie },
+    body: JSON.stringify({ bio: "x".repeat(161) }),
+  });
+  assert(longBio.status === 400, `long bio ${longBio.status}`);
+  assert((await longBio.json()).error === "bio_too_long", "bio too long code");
+
   const avatar = await fetch(`${base}/api/auth/avatar`, {
     method: "POST",
     headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", cookie: loginCookie },
@@ -477,6 +578,20 @@ async function enterStorefront(page, account) {
     body: JSON.stringify({ image: TINY_PNG }),
   });
   assert(avatarAgain.status === 409, `second avatar ${avatarAgain.status}`);
+  assert((await avatarAgain.json()).error === "avatar_already_edited", "second avatar code");
+
+  const hugeImage = `data:image/png;base64,${"A".repeat(180_010)}`;
+  const tooLarge = await fetch(`${base}/api/auth/avatar`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "sec-fetch-site": "same-origin",
+      authorization: `Bearer ${shortAccount.token}`,
+    },
+    body: JSON.stringify({ image: hugeImage }),
+  });
+  assert(tooLarge.status === 400, `large avatar ${tooLarge.status}`);
+  assert((await tooLarge.json()).error === "image_too_large", "image too large code");
 
   for (let i = 0; i < 3; i += 1) {
     const highlight = await fetch(`${base}/api/auth/highlights`, {
@@ -495,13 +610,22 @@ async function enterStorefront(page, account) {
 
   const logoutUser = await fetch(`${base}/api/auth/logout`, {
     method: "POST",
-    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", cookie: loginCookie },
+    headers: {
+      "content-type": "application/json",
+      "sec-fetch-site": "same-origin",
+      cookie: loginCookie,
+      authorization: `Bearer ${registered.token}`,
+    },
     body: "{}",
   });
   assert(logoutUser.ok, "user logout failed");
   const afterLogout = await fetch(`${base}/api/auth/session`, { headers: { cookie: loginCookie } });
   const afterLogoutData = await afterLogout.json();
   assert(afterLogoutData.authenticated === false, "session should end after logout");
+  const afterLogoutBearer = await fetch(`${base}/api/auth/session`, {
+    headers: { authorization: `Bearer ${registered.token}` },
+  });
+  assert((await afterLogoutBearer.json()).authenticated === false, "bearer session should end after logout");
 }
 
 function signInitData(fields, token) {
@@ -696,6 +820,61 @@ await withTelegramServer(
     assert(otherCheck.data.autoLoginEnabled === false, "other user auto login");
     const otherLogin = await postJson(`${url}/api/admin/telegram-login`, { initData: other });
     assert(otherLogin.res.status === 401, `other user telegram-login ${otherLogin.res.status}`);
+
+    const buyerName = `tg${Date.now()}`;
+    const buyerRegister = await fetch(`${url}/api/auth/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({ username: buyerName, password: "secret1", initData: other }),
+    });
+    assert(buyerRegister.status === 201, `telegram-linked register ${buyerRegister.status}`);
+    const buyerBody = await buyerRegister.json();
+    assert(buyerBody.token, "telegram-linked register token");
+
+    const restored = await fetch(`${url}/api/auth/session`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({ initData: other }),
+    });
+    const restoredData = await restored.json();
+    assert(restored.ok && restoredData.authenticated === true, "initData should restore session");
+    assert(restoredData.user?.username === buyerName, "initData restored username");
+    assert(restored.headers.get("set-cookie")?.includes("user_session="), "initData restore should set cookie");
+
+    const headerRestore = await fetch(`${url}/api/auth/session`, {
+      headers: { "x-telegram-init-data": other },
+    });
+    assert((await headerRestore.json()).authenticated === true, "initData header should restore session");
+
+    const buyerLogout = await fetch(`${url}/api/auth/logout`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "sec-fetch-site": "same-origin",
+        authorization: `Bearer ${restoredData.token || buyerBody.token}`,
+      },
+      body: "{}",
+    });
+    assert(buyerLogout.ok, "telegram-linked logout failed");
+    const afterBuyerLogout = await fetch(`${url}/api/auth/session`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({ initData: other }),
+    });
+    assert((await afterBuyerLogout.json()).authenticated === false, "explicit logout must disable telegram auto login");
+
+    const buyerLogin = await fetch(`${url}/api/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({ username: buyerName, password: "secret1", initData: other }),
+    });
+    assert(buyerLogin.ok, `telegram-linked login ${buyerLogin.status}`);
+    const afterRelogin = await fetch(`${url}/api/auth/session`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({ initData: other }),
+    });
+    assert((await afterRelogin.json()).authenticated === true, "login should re-enable telegram auto login");
   },
 );
 
@@ -1330,9 +1509,15 @@ assert(deleted.ok, "cleanup created username failed");
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
-  await page.waitForSelector("#authCard:not(.hidden)");
+  await page.waitForFunction(() => {
+    const checking = document.getElementById("authChecking");
+    const card = document.getElementById("authCard");
+    return Boolean(checking?.classList.contains("hidden") && card && !card.classList.contains("hidden"));
+  });
   assert(await page.locator("#authGate").isVisible(), "login gate should show for guests");
+  assert(await page.locator("#authCard").isVisible(), "login card should show after silent check");
   const account = await enterStorefront(page);
+  assert(await page.locator("#adminTopBtn").evaluate((node) => node.classList.contains("hidden")), "regular users should not see Threads admin icon");
   const posts = await page.locator("#statPosts").textContent();
   assert(posts?.replace(/\s/g, "") === "4651" || posts?.includes("4 651"), `posts stat ${posts}`);
   assert(await page.locator(".profile-stats").textContent().then((text) => text.includes("100K") && text.includes("5")), "decorative stats missing");
@@ -1352,12 +1537,32 @@ assert(deleted.ok, "cleanup created username failed");
   await page.click("#editProfileBtn");
   await page.waitForSelector("#editProfileSheet:not([hidden])");
   await page.fill("#editBioInput", "Yangilangan bio");
-  await page.click("#editProfileForm button[type='submit']");
-  await page.waitForFunction(() => document.getElementById("editProfileSheet")?.hidden);
+  let savedName = "";
+  for (const candidate of ["@A", "B", "C", "Q", "Z", "ab", "uz"]) {
+    await page.fill("#editUsernameInput", candidate);
+    await page.click("#editProfileForm button[type='submit']");
+    const editClosed = await page.waitForFunction(() => document.getElementById("editProfileSheet")?.hidden, null, { timeout: 2500 }).then(() => true).catch(() => false);
+    if (editClosed) {
+      savedName = candidate.replace(/^@/, "");
+      break;
+    }
+    const errorText = await page.locator("#editProfileError").textContent();
+    if (!errorText?.includes("band")) throw new Error(`edit profile failed: ${errorText}`);
+  }
+  assert(savedName, "could not save a short profile username");
   assert((await page.locator("#profileBio").textContent())?.includes("Yangilangan bio"), "edited bio missing");
+  assert((await page.locator("#profileUsername").textContent()) === savedName, `short username not saved: ${savedName}`);
   await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => {
+    const checking = document.getElementById("authChecking");
+    const card = document.getElementById("authCard");
+    const intro = document.getElementById("intro");
+    if (card && !card.classList.contains("hidden")) return false;
+    return Boolean((intro && !intro.hidden) || (checking && checking.classList.contains("hidden") && document.getElementById("profileGlass")));
+  }, null, { timeout: 10000 });
+  assert(await page.locator("#authCard").evaluate((node) => node.classList.contains("hidden")), "login card should not flash after reload");
   await enterStorefront(page, { ...account, login: true, reload: true });
-  assert((await page.locator("#profileUsername").textContent()) === account.username, "session should persist after reload");
+  assert((await page.locator("#profileUsername").textContent()) === savedName, "session should persist after reload");
   await page.close();
 
   for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {

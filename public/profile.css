@@ -181,6 +181,36 @@ body:not(.auth-locked) .auth-gate { display: none; }
   font-size: 1.05rem;
   opacity: 0.9;
 }
+.admin-top-btn.threads-admin-btn {
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #f4fbff;
+  display: grid;
+  place-items: center;
+  box-shadow: none;
+}
+.admin-top-btn.threads-admin-btn.hidden { display: none; }
+.threads-admin-icon {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+  display: block;
+}
+.profile-menu-icon {
+  font-size: 1.2rem;
+  line-height: 1;
+}
+.edit-field-hint {
+  color: #9eb4c4;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
 .profile-hero {
   display: grid;
   grid-template-columns: 92px 1fr;

@@ -27,7 +27,7 @@
       </div>
       <form id="authForm" class="auth-form">
         <label>Username
-          <input id="authUsername" name="username" autocomplete="username" maxlength="24" required />
+          <input id="authUsername" name="username" autocomplete="username" maxlength="31" required />
         </label>
         <label>Parol
           <input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="6" maxlength="72" required />
@@ -115,9 +115,12 @@
           <span class="profile-caret" aria-hidden="true">▾</span>
         </button>
         <div class="profile-top-actions">
-          <a class="admin-top-btn hidden" id="adminTopBtn" href="/admin">Admin</a>
-          <span class="profile-icon" aria-hidden="true">◎</span>
-          <span class="profile-icon" aria-hidden="true">☰</span>
+          <a class="admin-top-btn threads-admin-btn hidden" id="adminTopBtn" href="/admin" aria-label="Admin">
+            <svg class="threads-admin-icon" viewBox="0 0 192 192" aria-hidden="true">
+              <path d="M141.537 88.988a66.667 66.667 0 0 0-2.518-1.143c-1.482-27.307-16.403-42.94-41.457-43.1h-.34c-14.986 0-27.449 6.396-35.12 18.036l13.779 9.452c5.73-8.695 14.724-10.548 21.348-10.548h.229c8.249.053 14.474 2.452 18.503 7.129 2.932 3.405 4.893 8.111 5.864 14.05-7.314-1.243-15.224-1.626-23.68-.138-23.82 4.185-39.134 18.043-38.111 37.3.519 9.769 5.383 18.171 13.692 23.658 7.027 4.64 16.078 6.91 25.483 6.394 12.422-.68 22.162-5.42 28.958-14.09 5.16-6.584 8.425-15.116 9.867-25.858 5.91 3.567 10.29 8.262 12.71 13.9 4.114 9.584 4.355 25.333-8.5 38.175-11.263 11.25-24.802 16.117-45.266 16.266-22.704-.166-39.876-7.446-51.048-21.616C32.57 141.01 27.995 120.3 27.81 96c.185-24.3 4.76-45.01 13.616-60.385C52.598 21.445 69.77 14.165 92.474 14c22.76.166 40.142 7.48 51.686 21.79 5.66 7.016 9.927 15.85 12.747 26.162l16.02-4.273c-3.32-12.287-8.52-22.84-15.66-31.71C142.227 7.55 119.615.086 92.553 0h-.106C65.348.086 42.91 7.66 27.81 22.07 14.4 34.86 7.227 53.09 7 76.07v.058c.227 22.98 7.4 41.21 20.81 54 15.1 14.41 37.538 21.984 64.637 22.07h.106c24.73-.088 41.99-6.527 56.37-20.89 18.8-18.78 18.23-42.31 12.27-56.21-4.273-9.96-12.42-18.06-23.656-23.11zM96.227 128.9c-10.41.585-21.226-4.09-21.76-14.12-.396-7.446 5.304-15.76 22.48-18.737 1.967-.337 3.91-.5 5.83-.5 6.277 0 12.16.86 17.47 2.43-.99 12.36-6.8 18.45-24.02 18.927z"/>
+            </svg>
+          </a>
+          <span class="profile-icon profile-menu-icon" aria-hidden="true">☰</span>
         </div>
       </header>
 
@@ -318,7 +321,8 @@
       </header>
       <form id="editProfileForm" class="edit-profile-form">
         <label>Username
-          <input id="editUsernameInput" maxlength="24" required />
+          <input id="editUsernameInput" maxlength="31" required />
+          <span class="edit-field-hint">1–30 belgi. Boshidagi @ avtomatik olib tashlanadi.</span>
         </label>
         <label>Bio
           <textarea id="editBioInput" maxlength="160" rows="3"></textarea>
