@@ -219,6 +219,7 @@ export function publicUser(row, highlights = []) {
     bio: row.bio || DEFAULT_BIO,
     avatar: row.avatar_data || "",
     avatarEdited: Number(row.avatar_edited) === 1 || row.avatar_edited === true,
+    referralCode: row.referral_code || "",
     highlights: highlights.map((item) => ({
       slot: Number(item.slot),
       image: item.image_data,
@@ -226,7 +227,7 @@ export function publicUser(row, highlights = []) {
   };
 }
 
-const USER_COLUMNS = "id, username, username_key, bio, avatar_data, avatar_edited, telegram_user_id, telegram_auto_login";
+const USER_COLUMNS = "id, username, username_key, bio, avatar_data, avatar_edited, telegram_user_id, telegram_auto_login, referral_code, referred_by, cashback_redeemed";
 
 export async function loadUserById(id) {
   const rows = await sql(

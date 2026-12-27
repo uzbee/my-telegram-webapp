@@ -9,7 +9,8 @@ body.auth-locked .app-shell,
 body.auth-locked .cart-fab,
 body.auth-locked .premium-fab,
 body.auth-locked .drawer,
-body.auth-locked .drawer-shield {
+body.auth-locked .drawer-shield,
+body.auth-locked .settings-view {
   visibility: hidden;
   pointer-events: none;
 }

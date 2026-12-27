@@ -65,6 +65,13 @@ import {
   DEFAULT_BIO,
   USER_SESSION_COOKIE,
 } from "./src/userAuth.js";
+import {
+  assignReferralCode,
+  attachReferral,
+  publicReferralLink,
+  redeemCashback,
+  referralState,
+} from "./src/referral.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -169,8 +176,10 @@ app.get("/api/shop/stats", async (_req, res) => {
 });
 
 async function sessionUserPayload(user, token) {
+  await assignReferralCode(user.id);
+  const fresh = await loadUserById(user.id);
   const highlights = await loadHighlights(user.id);
-  const payload = { authenticated: true, user: publicUser(user, highlights) };
+  const payload = { authenticated: true, user: publicUser(fresh || user, highlights) };
   if (token) payload.token = token;
   return payload;
 }
@@ -235,6 +244,7 @@ app.post("/api/auth/register", requireWriteOrigin, async (req, res) => {
   }
   const username = normalizeAccountUsername(String(req.body?.username ?? ""));
   const password = typeof req.body?.password === "string" ? req.body.password : "";
+  const referralCode = typeof req.body?.referralCode === "string" ? req.body.referralCode : "";
   const usernameIssue = accountUsernameIssue(username);
   if (usernameIssue) return res.status(400).json({ error: usernameIssue });
   if (!passwordOk(password)) return res.status(400).json({ error: "invalid_password" });
@@ -246,8 +256,8 @@ app.post("/api/auth/register", requireWriteOrigin, async (req, res) => {
   try {
     if (dialect === "postgres") {
       const inserted = await sql(
-        `insert into users (username, username_key, password_hash, password_salt, bio, avatar_edited, telegram_auto_login, created_at, updated_at)
-         values (?, ?, ?, ?, ?, false, true, ?, ?)
+        `insert into users (username, username_key, password_hash, password_salt, bio, avatar_edited, telegram_auto_login, cashback_redeemed, created_at, updated_at)
+         values (?, ?, ?, ?, ?, false, true, 0, ?, ?)
          returning id`,
         [username, username.toLowerCase(), hashed.hash, hashed.salt, DEFAULT_BIO, stamp, stamp],
       );
@@ -255,8 +265,8 @@ app.post("/api/auth/register", requireWriteOrigin, async (req, res) => {
     } else {
       userId = await nextUserId();
       await sql(
-        `insert into users (id, username, username_key, password_hash, password_salt, bio, avatar_edited, telegram_auto_login, created_at, updated_at)
-         values (?, ?, ?, ?, ?, ?, 0, 1, ?, ?)`,
+        `insert into users (id, username, username_key, password_hash, password_salt, bio, avatar_edited, telegram_auto_login, cashback_redeemed, created_at, updated_at)
+         values (?, ?, ?, ?, ?, ?, 0, 1, 0, ?, ?)`,
         [userId, username, username.toLowerCase(), hashed.hash, hashed.salt, DEFAULT_BIO, stamp, stamp],
       );
     }
@@ -264,7 +274,9 @@ app.post("/api/auth/register", requireWriteOrigin, async (req, res) => {
     if (isUniqueViolation(error)) return res.status(409).json({ error: "exists" });
     throw error;
   }
+  await assignReferralCode(userId);
   await attachTelegramIdentity(userId, readRequestInitData(req));
+  if (referralCode) await attachReferral(userId, referralCode);
   await clearUserLoginFailures(ip);
   const session = await createUserSession(userId);
   setUserSessionCookie(req, res, session.token, session.expiresAt);
@@ -394,6 +406,31 @@ app.post("/api/auth/highlights", requireWriteOrigin, requireUser, async (req, re
   }
   const user = await loadUserById(req.user.id);
   res.status(201).json(await sessionUserPayload(user));
+});
+
+app.get("/api/referral", requireUser, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const state = await referralState(req.user.id);
+  res.json({
+    ...state,
+    link: publicReferralLink(req, state.code),
+  });
+});
+
+app.post("/api/referral/redeem", requireWriteOrigin, requireUser, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const amount = req.body?.amount == null ? 5 : Number(req.body.amount);
+  const result = await redeemCashback(req.user.id, amount);
+  if (!result.ok) {
+    const status = result.error === "unauthorized" ? 401 : 400;
+    return res.status(status).json({ error: result.error });
+  }
+  const state = await referralState(req.user.id);
+  res.json({
+    ...state,
+    redeemedNow: result.redeemedNow,
+    link: publicReferralLink(req, state.code),
+  });
 });
 
 app.get("/api/usernames", async (req, res) => {

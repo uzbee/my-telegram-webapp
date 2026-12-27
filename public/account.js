@@ -3,6 +3,7 @@
   const SHARE_TEXT = "Raqamli Mahsulot — username do‘koni";
   const DEFAULT_AVATAR = "/assets/icons/header-logo-gold.png";
   const TOKEN_KEY = "igusr_user_session";
+  const REF_KEY = "igusr_referral_code";
   const authGate = document.getElementById("authGate");
   const authCard = document.getElementById("authCard");
   const authChecking = document.getElementById("authChecking");
@@ -29,6 +30,7 @@
   const avatarLockNote = document.getElementById("avatarLockNote");
   const editProfileError = document.getElementById("editProfileError");
   const shareToast = document.getElementById("shareToast");
+  const authReferralHint = document.getElementById("authReferralHint");
   const searchPanel = document.getElementById("searchPanel");
   const reelsTab = document.getElementById("reelsTab");
   const gridTab = document.getElementById("gridTab");
@@ -78,6 +80,64 @@
 
   function telegramInitData() {
     return window.Telegram?.WebApp?.initData || "";
+  }
+
+  function normalizeReferralCode(value) {
+    return String(value || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16);
+  }
+
+  function readReferralFromEnvironment() {
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = params.get("ref") || params.get("tgWebAppStartParam") || "";
+    const fromTelegram = window.Telegram?.WebApp?.initDataUnsafe?.start_param || "";
+    const hashParams = new URLSearchParams(String(window.location.hash || "").replace(/^#/, ""));
+    const fromHash = hashParams.get("ref") || hashParams.get("tgWebAppStartParam") || "";
+    return normalizeReferralCode(fromQuery || fromTelegram || fromHash);
+  }
+
+  function storedReferralCode() {
+    try {
+      return normalizeReferralCode(localStorage.getItem(REF_KEY) || sessionStorage.getItem(REF_KEY) || "");
+    } catch {
+      return "";
+    }
+  }
+
+  function persistReferralCode(code) {
+    const normalized = normalizeReferralCode(code);
+    if (!normalized) return storedReferralCode();
+    try {
+      localStorage.setItem(REF_KEY, normalized);
+    } catch {
+      // Keep going with sessionStorage if localStorage is blocked.
+    }
+    try {
+      sessionStorage.setItem(REF_KEY, normalized);
+    } catch {
+      // Ignore storage access errors in locked-down WebViews.
+    }
+    return normalized;
+  }
+
+  function clearReferralCode() {
+    try {
+      localStorage.removeItem(REF_KEY);
+    } catch {
+      // Ignore storage access errors.
+    }
+    try {
+      sessionStorage.removeItem(REF_KEY);
+    } catch {
+      // Ignore storage access errors.
+    }
+  }
+
+  function captureReferralCode() {
+    const incoming = readReferralFromEnvironment();
+    const code = incoming ? persistReferralCode(incoming) : storedReferralCode();
+    const showHint = Boolean(code) && mode === "register";
+    authReferralHint?.classList.toggle("hidden", !showHint);
+    return code;
   }
 
   function cloudStorage() {
@@ -171,6 +231,7 @@
     if (authSubmit) authSubmit.textContent = register ? "Hisob yaratish" : "Kirish";
     if (authPassword) authPassword.autocomplete = register ? "new-password" : "current-password";
     showError(authError, "");
+    captureReferralCode();
   }
 
   async function api(path, options = {}) {
@@ -243,6 +304,7 @@
     authChecking?.classList.add("hidden");
     authCard?.classList.add("hidden");
     window.startStoreIntro?.();
+    window.dispatchEvent(new CustomEvent("igusr:session"));
   }
 
   function lockApp() {
@@ -360,10 +422,16 @@
       return;
     }
     const path = mode === "register" ? "/api/auth/register" : "/api/auth/login";
+    const referralCode = mode === "register" ? captureReferralCode() : "";
     try {
       const { res, data } = await api(path, {
         method: "POST",
-        body: JSON.stringify({ username, password, initData: telegramInitData() }),
+        body: JSON.stringify({
+          username,
+          password,
+          initData: telegramInitData(),
+          ...(referralCode ? { referralCode } : {}),
+        }),
       });
       if (!res.ok) {
         if (res.status === 409) showError(authError, messageFor("exists"));
@@ -373,6 +441,7 @@
         return;
       }
       if (data.token) await persistToken(data.token);
+      if (mode === "register") clearReferralCode();
       renderUser(data.user);
       await refreshPosts();
       unlockApp();
@@ -481,6 +550,7 @@
   });
 
   async function boot() {
+    captureReferralCode();
     setMode("login");
     keepChecking();
     try {
