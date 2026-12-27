@@ -246,7 +246,8 @@ body:not(.auth-locked) .auth-gate { display: none; }
   background: linear-gradient(135deg, #7ef0ff, #3aa3ff 45%, #ffffff 70%, #7ef0ff);
   box-shadow: 0 0 18px rgba(98, 242, 255, 0.35);
 }
-.profile-avatar {
+.profile-avatar,
+.profile-avatar.brand-logo {
   width: 100%;
   height: 100%;
   border-radius: 50%;
@@ -414,6 +415,27 @@ body:not(.auth-locked) .auth-gate { display: none; }
   background: rgba(255, 255, 255, 0.06);
   color: #eef7ff;
   cursor: pointer;
+}
+.avatar-edit-row {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 10px;
+  align-items: center;
+}
+.avatar-edit-preview {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #0b121a;
+  border: 1px solid rgba(126, 232, 255, 0.35);
+  display: block;
+}
+.avatar-edit-hint {
+  margin: 0;
+  color: #b7c9d8;
+  font-size: 0.78rem;
+  line-height: 1.35;
 }
 .avatar-lock-note {
   margin: 0;

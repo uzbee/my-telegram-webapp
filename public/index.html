@@ -328,8 +328,12 @@
           <textarea id="editBioInput" maxlength="160" rows="3"></textarea>
         </label>
         <label class="avatar-edit-label">Profil rasmi
-          <input id="avatarFileInput" type="file" accept="image/*" />
+          <span class="avatar-edit-row">
+            <img class="avatar-edit-preview" id="avatarPreview" src="/assets/icons/header-logo-gold.png" alt="" />
+            <input id="avatarFileInput" type="file" accept="image/jpeg,image/png,image/webp,image/*" />
+          </span>
         </label>
+        <p class="avatar-edit-hint" id="avatarEditHint">Rasm tanlangach profil darhol yangilanadi. JPEG, PNG yoki WEBP.</p>
         <p class="avatar-lock-note hidden" id="avatarLockNote">Profil rasmini faqat 1 marta o‘zgartirish mumkin. Rasm allaqachon saqlangan.</p>
         <button class="auth-submit" type="submit">Saqlash</button>
       </form>
