@@ -59,6 +59,12 @@ const cartClear = document.getElementById("cartClear");
 const cartCountLabel = document.getElementById("cartCountLabel");
 const cartTotalLabel = document.getElementById("cartTotalLabel");
 const cartCheckoutCta = document.getElementById("cartCheckoutCta");
+const cartCashbackBox = document.getElementById("cartCashbackBox");
+const cartCashbackText = document.getElementById("cartCashbackText");
+const cartCashbackBtn = document.getElementById("cartCashbackBtn");
+const checkoutCashbackBtn = document.getElementById("checkoutCashbackBtn");
+const receiptCashbackRow = document.getElementById("receiptCashbackRow");
+const receiptCashback = document.getElementById("receiptCashback");
 const checkoutCartToggle = document.getElementById("checkoutCartToggle");
 const receiptItems = document.getElementById("receiptItems");
 const receiptSingleRow = document.getElementById("receiptSingleRow");
@@ -83,7 +89,12 @@ const modal = {
   closing: false,
   mode: "single",
   items: [],
+  cashbackApplied: 0,
+  cashbackRedeemed: false,
 };
+
+let cashbackAvailable = 0;
+let cashbackWanted = false;
 
 let cart = [];
 
@@ -246,6 +257,119 @@ function cartTotalDisplay() {
   return formatMoney(cartTotalValue());
 }
 
+function userAuthHeaders() {
+  const headers = { "content-type": "application/json" };
+  try {
+    const token = localStorage.getItem("igusr_user_session") || "";
+    if (token) headers.Authorization = `Bearer ${token}`;
+  } catch {
+    // Cookie session is enough when storage is blocked.
+  }
+  return headers;
+}
+
+function payableCheckoutTotal() {
+  if (modal.mode === "multi") {
+    return (modal.items || []).reduce((sum, item) => sum + parsePriceNumber(item.price_display || item.price), 0);
+  }
+  return parsePriceNumber(modal.priceDisplay);
+}
+
+function maxApplicableCashback(total) {
+  const available = Math.max(0, Number(cashbackAvailable) || 0);
+  const cap = Math.floor(Math.max(0, total) / 5) * 5;
+  return Math.min(available, cap);
+}
+
+function appliedCashbackFor(total) {
+  if (!cashbackWanted) return 0;
+  return maxApplicableCashback(total);
+}
+
+function discountedTotal(total) {
+  return Math.max(0, total - appliedCashbackFor(total));
+}
+
+async function refreshCashback() {
+  try {
+    const res = await fetch("/api/referral", {
+      credentials: "same-origin",
+      headers: userAuthHeaders(),
+      cache: "no-store",
+    });
+    if (!res.ok) return;
+    const data = await res.json().catch(() => ({}));
+    cashbackAvailable = Number(data.availableUsd || 0);
+  } catch {
+    // Keep the last known cashback balance.
+  }
+  syncCashbackUi();
+  if (flipOverlay && !flipOverlay.hidden) {
+    if (modal.method) syncCheckout(modal.method);
+    else syncCashbackUi();
+  }
+}
+
+function syncCashbackUi() {
+  const cartTotal = cartTotalValue();
+  const cartApply = maxApplicableCashback(cartTotal);
+  const cartDiscount = appliedCashbackFor(cartTotal);
+  cartCashbackBox?.classList.toggle("hidden", cartApply <= 0 && cashbackAvailable <= 0);
+  if (cartCashbackText) {
+    cartCashbackText.textContent = cartDiscount
+      ? `Keshbek qo‘llandi: −${formatMoney(cartDiscount)}`
+      : `Mavjud keshbek: ${formatMoney(cashbackAvailable)}`;
+  }
+  if (cartCashbackBtn) {
+    cartCashbackBtn.textContent = cashbackWanted && cartDiscount ? "Keshbekni olib tashlash" : "Keshbekni qo‘llash";
+    cartCashbackBtn.classList.toggle("is-applied", Boolean(cashbackWanted && cartDiscount));
+    cartCashbackBtn.disabled = cartApply <= 0 && !cashbackWanted;
+  }
+  if (cartTotalLabel && cartSheet && !cartSheet.hidden) {
+    const shown = cashbackWanted ? formatMoney(discountedTotal(cartTotal)) : cartTotalDisplay();
+    cartTotalLabel.textContent = `Jami ${shown}`;
+  }
+  if (cartCheckoutCta && cartSheet && !cartSheet.hidden) {
+    const shown = cashbackWanted ? formatMoney(discountedTotal(cartTotal)) : cartTotalDisplay();
+    cartCheckoutCta.textContent = `To‘lovga o‘tish (${shown})`;
+  }
+
+  const checkoutTotal = payableCheckoutTotal();
+  const checkoutApply = maxApplicableCashback(checkoutTotal);
+  const checkoutDiscount = modal.cashbackApplied || appliedCashbackFor(checkoutTotal);
+  checkoutCashbackBtn?.classList.toggle("hidden", flipOverlay.hidden || (checkoutApply <= 0 && !checkoutDiscount));
+  if (checkoutCashbackBtn) {
+    checkoutCashbackBtn.textContent = checkoutDiscount ? "Keshbekni olib tashlash" : `Keshbekni qo‘llash (−${formatMoney(checkoutApply)})`;
+    checkoutCashbackBtn.classList.toggle("is-applied", Boolean(checkoutDiscount));
+  }
+}
+
+async function redeemAppliedCashback() {
+  const amount = modal.cashbackApplied || appliedCashbackFor(payableCheckoutTotal());
+  if (!amount || modal.cashbackRedeemed) return true;
+  try {
+    const res = await fetch("/api/referral/redeem", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: userAuthHeaders(),
+      body: JSON.stringify({ amount }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showCartToast("Keshbek qo‘llanmadi");
+      return false;
+    }
+    cashbackAvailable = Number(data.availableUsd || 0);
+    modal.cashbackRedeemed = true;
+    cashbackWanted = false;
+    window.igusrSettings?.loadReferral?.();
+    return true;
+  } catch {
+    showCartToast("Keshbek qo‘llanmadi");
+    return false;
+  }
+}
+
 function showCartToast(message) {
   if (!cartToast) return;
   cartToast.textContent = message;
@@ -339,13 +463,14 @@ function renderCartSheet() {
       <button class="cart-row-remove" type="button" data-username="${escapeHtml(item.username)}" aria-label="O‘chirish">×</button>
     </div>
   `).join("");
-  const total = cartTotalDisplay();
+  const total = cashbackWanted ? formatMoney(discountedTotal(cartTotalValue())) : cartTotalDisplay();
   if (cartCountLabel) cartCountLabel.textContent = `${count} ta`;
   if (cartTotalLabel) cartTotalLabel.textContent = `Jami ${total}`;
   if (cartCheckoutCta) {
     cartCheckoutCta.textContent = `To‘lovga o‘tish (${total})`;
     cartCheckoutCta.disabled = payableCartItems().length === 0;
   }
+  syncCashbackUi();
 }
 
 function addToCart(item, sourceEl, { silentDuplicate = false } = {}) {
@@ -430,6 +555,7 @@ function openCartSheet() {
   document.body.classList.add("cart-open");
   lockPageScroll();
   syncCartFromCatalog();
+  refreshCashback();
 }
 
 function closeCartSheet() {
@@ -891,22 +1017,35 @@ function checkoutUsernames() {
   return modal.username ? [`@${modal.username}`] : [];
 }
 
+function checkoutPriceLabel() {
+  const rawTotal = payableCheckoutTotal();
+  if (modal.cashbackApplied) return formatMoney(Math.max(0, rawTotal - modal.cashbackApplied));
+  return modal.priceDisplay || "";
+}
+
 function contactUrl(username, method) {
   const pay = method ? ` ${method.label} orqali` : "";
-  const price = modal.priceDisplay ? ` (${modal.priceDisplay})` : "";
+  const display = checkoutPriceLabel();
+  const price = display ? ` (${display})` : "";
   const names = modal.mode === "multi" ? checkoutUsernames().join(", ") : `@${username}`;
-  const text = `Salom! ${names}${price} uchun${pay} to‘lov qilmoqchiman. Screenshot yuboraman.`;
+  const cashbackNote = modal.cashbackApplied ? ` Keshbek −${formatMoney(modal.cashbackApplied)}.` : "";
+  const text = `Salom! ${names}${price} uchun${pay} to‘lov qilmoqchiman.${cashbackNote} Screenshot yuboraman.`;
   return `https://t.me/cabror?text=${encodeURIComponent(text)}`;
 }
 
 function setCta(username, method) {
-  const price = modal.priceDisplay ? ` (${modal.priceDisplay})` : "";
+  const display = checkoutPriceLabel();
+  const price = display ? ` (${display})` : "";
   flipCta.href = contactUrl(username, method);
   flipCta.textContent = `To‘ladim — @CAbror${price}`;
 }
 
 function syncCheckout(method) {
-  const price = modal.priceDisplay || "";
+  const rawTotal = payableCheckoutTotal();
+  modal.cashbackApplied = appliedCashbackFor(rawTotal);
+  const price = modal.cashbackApplied
+    ? formatMoney(Math.max(0, rawTotal - modal.cashbackApplied))
+    : (modal.priceDisplay || "");
   const multi = modal.mode === "multi";
   const names = checkoutUsernames();
   document.getElementById("pillUser").textContent = multi ? `${names.length} ta` : (names[0] || "@");
@@ -927,6 +1066,8 @@ function syncCheckout(method) {
   receiptValue.textContent = method ? shortValue(method.value) : "";
   receiptValue.dataset.full = method?.value || "";
   document.getElementById("receiptTotal").textContent = price;
+  receiptCashbackRow?.classList.toggle("hidden", !modal.cashbackApplied);
+  if (receiptCashback) receiptCashback.textContent = modal.cashbackApplied ? `−${formatMoney(modal.cashbackApplied)}` : "−$0";
   const index = Math.max(0, PAYMENTS.findIndex((item) => item.id === method?.id));
   payDots?.querySelectorAll("button").forEach((dot, dotIndex) => {
     dot.classList.toggle("is-active", dotIndex === index);
@@ -938,6 +1079,7 @@ function syncCheckout(method) {
     }
   }
   setCta(modal.username, method);
+  syncCashbackUi();
 }
 
 function resetPaymentUi() {
@@ -1008,6 +1150,9 @@ function openFlip(username, sourceEl, priceDisplay = "") {
   modal.items = [];
   modal.username = username;
   modal.priceDisplay = priceDisplay || "";
+  modal.cashbackApplied = 0;
+  modal.cashbackRedeemed = false;
+  refreshCashback();
   resetPaymentUi();
   clearMagnify(grid);
   clearMagnify(premiumGrid);
@@ -1025,6 +1170,9 @@ function openCartCheckout() {
   modal.items = items.map((item) => ({ ...item }));
   modal.username = items[0].username;
   modal.priceDisplay = cartTotalDisplay();
+  modal.cashbackApplied = 0;
+  modal.cashbackRedeemed = false;
+  refreshCashback();
   resetPaymentUi();
   clearMagnify(grid);
   clearMagnify(premiumGrid);
@@ -1193,6 +1341,19 @@ cartList?.addEventListener("click", (event) => {
   renderCartSheet();
 });
 cartCheckoutCta?.addEventListener("click", openCartCheckout);
+cartCashbackBtn?.addEventListener("click", () => {
+  cashbackWanted = !cashbackWanted;
+  renderCartSheet();
+});
+checkoutCashbackBtn?.addEventListener("click", () => {
+  cashbackWanted = !cashbackWanted;
+  if (modal.method) syncCheckout(modal.method);
+  else syncCashbackUi();
+});
+window.addEventListener("igusr:cashback", (event) => {
+  cashbackAvailable = Number(event.detail?.availableUsd || 0);
+  syncCashbackUi();
+});
 checkoutCartToggle?.addEventListener("click", () => {
   if (modal.mode !== "single" || !modal.username) return;
   const card = grid.querySelector(`.card[data-username="${CSS.escape(modal.username)}"]`);
@@ -1206,7 +1367,13 @@ checkoutCartToggle?.addEventListener("click", () => {
 document.getElementById("premiumClose").addEventListener("click", closePremium);
 document.getElementById("premiumCloseAlt").addEventListener("click", closePremium);
 
-flipCta.addEventListener("click", (event) => {
+flipCta.addEventListener("click", async (event) => {
+  if (modal.cashbackApplied && !modal.cashbackRedeemed) {
+    event.preventDefault();
+    const redeemed = await redeemAppliedCashback();
+    if (!redeemed) return;
+    if (modal.method) syncCheckout(modal.method);
+  }
   if (tg?.openTelegramLink) {
     event.preventDefault();
     tg.openTelegramLink(flipCta.href);
@@ -1215,6 +1382,7 @@ flipCta.addEventListener("click", (event) => {
 
 window.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
+  if (document.body.classList.contains("settings-open")) return;
   if (!flipOverlay.hidden) closeFlip();
   else if (cartSheet && !cartSheet.hidden) closeCartSheet();
   else if (!premiumView.hidden) closePremium();

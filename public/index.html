@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/profile.css" />
   <link rel="stylesheet" href="/intro.css" />
+  <link rel="stylesheet" href="/settings.css" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body class="auth-locked">
@@ -21,6 +22,7 @@
       <p class="auth-kicker">Raqamli Mahsulot</p>
       <h1 id="authTitle">Hisobga kirish</h1>
       <p class="auth-lead">Har bir foydalanuvchining o‘z hisobi bor. Username va parol bilan kiring yoki ro‘yxatdan o‘ting.</p>
+      <p class="auth-referral-hint hidden" id="authReferralHint">Siz taklif havolasi orqali keldingiz. Ro‘yxatdan o‘tsangiz, taklif hisobga olinadi.</p>
       <div class="auth-tabs" role="tablist">
         <button class="auth-tab is-active" id="authTabLogin" type="button" role="tab" aria-selected="true">Kirish</button>
         <button class="auth-tab" id="authTabRegister" type="button" role="tab" aria-selected="false">Ro‘yxatdan o‘tish</button>
@@ -120,7 +122,7 @@
               <path d="M141.537 88.988a66.667 66.667 0 0 0-2.518-1.143c-1.482-27.307-16.403-42.94-41.457-43.1h-.34c-14.986 0-27.449 6.396-35.12 18.036l13.779 9.452c5.73-8.695 14.724-10.548 21.348-10.548h.229c8.249.053 14.474 2.452 18.503 7.129 2.932 3.405 4.893 8.111 5.864 14.05-7.314-1.243-15.224-1.626-23.68-.138-23.82 4.185-39.134 18.043-38.111 37.3.519 9.769 5.383 18.171 13.692 23.658 7.027 4.64 16.078 6.91 25.483 6.394 12.422-.68 22.162-5.42 28.958-14.09 5.16-6.584 8.425-15.116 9.867-25.858 5.91 3.567 10.29 8.262 12.71 13.9 4.114 9.584 4.355 25.333-8.5 38.175-11.263 11.25-24.802 16.117-45.266 16.266-22.704-.166-39.876-7.446-51.048-21.616C32.57 141.01 27.995 120.3 27.81 96c.185-24.3 4.76-45.01 13.616-60.385C52.598 21.445 69.77 14.165 92.474 14c22.76.166 40.142 7.48 51.686 21.79 5.66 7.016 9.927 15.85 12.747 26.162l16.02-4.273c-3.32-12.287-8.52-22.84-15.66-31.71C142.227 7.55 119.615.086 92.553 0h-.106C65.348.086 42.91 7.66 27.81 22.07 14.4 34.86 7.227 53.09 7 76.07v.058c.227 22.98 7.4 41.21 20.81 54 15.1 14.41 37.538 21.984 64.637 22.07h.106c24.73-.088 41.99-6.527 56.37-20.89 18.8-18.78 18.23-42.31 12.27-56.21-4.273-9.96-12.42-18.06-23.656-23.11zM96.227 128.9c-10.41.585-21.226-4.09-21.76-14.12-.396-7.446 5.304-15.76 22.48-18.737 1.967-.337 3.91-.5 5.83-.5 6.277 0 12.16.86 17.47 2.43-.99 12.36-6.8 18.45-24.02 18.927z"/>
             </svg>
           </a>
-          <span class="profile-icon profile-menu-icon" aria-hidden="true">☰</span>
+          <button class="profile-icon profile-menu-icon" id="settingsMenuBtn" type="button" aria-label="Sozlamalar va faollik" aria-haspopup="dialog" aria-controls="settingsView">☰</button>
         </div>
       </header>
 
@@ -284,9 +286,11 @@
         <span>Rekvizit</span>
         <button class="receipt-copy" id="receiptValue" type="button"></button>
       </div>
+      <div class="receipt-row hidden" id="receiptCashbackRow"><span>Keshbek</span><strong id="receiptCashback">−$0</strong></div>
       <div class="receipt-cut" aria-hidden="true"></div>
       <div class="receipt-row receipt-total"><span>Jami</span><strong id="receiptTotal"></strong></div>
     </section>
+    <button class="checkout-cashback hidden" id="checkoutCashbackBtn" type="button">Keshbekni qo‘llash</button>
     <p class="checkout-warning">To‘lov qilingandan so‘ng adminga screenshot yuboring javobini kuting(max=1 soat).</p>
     <a class="checkout-cta" id="flipCta" href="https://t.me/cabror" target="_blank" rel="noopener">To‘ladim — @CAbror</a>
     </div>
@@ -307,6 +311,10 @@
         <div class="cart-summary">
           <span id="cartCountLabel">0 ta</span>
           <strong id="cartTotalLabel">Jami</strong>
+        </div>
+        <div class="cart-cashback hidden" id="cartCashbackBox">
+          <p id="cartCashbackText">Mavjud keshbek: $0</p>
+          <button class="cart-cashback-btn" id="cartCashbackBtn" type="button">Keshbekni qo‘llash</button>
         </div>
         <button class="cart-checkout-cta" id="cartCheckoutCta" type="button">To‘lovga o‘tish</button>
       </div>
@@ -339,13 +347,170 @@
   </div>
   <input class="sr-only" id="highlightFileInput" type="file" accept="image/*" />
 
+  <section class="settings-view" id="settingsView" hidden aria-hidden="true" aria-labelledby="settingsTitle">
+    <header class="settings-head">
+      <button class="settings-back" id="settingsBack" type="button" aria-label="Orqaga">←</button>
+      <h1 id="settingsTitle">Sozlamalar va faollik</h1>
+    </header>
+    <label class="settings-search">
+      <span class="settings-search-icon" aria-hidden="true">⌕</span>
+      <span class="sr-only">Sozlamalarni qidirish</span>
+      <input id="settingsSearch" type="search" placeholder="Qidirish" autocomplete="off" />
+    </label>
+    <div class="settings-body" id="settingsBody">
+      <section class="settings-group" data-settings-group>
+        <h2 class="settings-group-title">Hisobingiz</h2>
+        <button class="settings-row settings-row-featured" type="button" data-settings-action="keshbek" data-search="keshbek hisobi referal havola taklif dost chegirma cashback">
+          <span class="settings-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.6v8.8M9.4 9.4c.6-.8 1.5-1.2 2.6-1.2 1.6 0 2.7.9 2.7 2.2 0 2.8-5.3 1.5-5.3 4.2 0 1.3 1.2 2.2 2.8 2.2 1.2 0 2.2-.5 2.8-1.3"/></svg>
+          </span>
+          <span class="settings-copy">
+            <strong>Keshbek hisobi</strong>
+            <small>Referal havola, taklif qilingan do‘stlar va har 20 ta taklif uchun $5 chegirma.</small>
+          </span>
+          <span class="settings-status" id="settingsKeshbekStatus">0 ta</span>
+          <span class="settings-chevron" aria-hidden="true">›</span>
+        </button>
+        <button class="settings-row" type="button" data-settings-action="profile" data-search="profil username bio rasm hisob">
+          <span class="settings-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.2"/><path d="M5 19c1.4-3.2 3.8-4.8 7-4.8S17.6 15.8 19 19"/></svg>
+          </span>
+          <span class="settings-copy"><strong>Profil</strong></span>
+          <span class="settings-chevron" aria-hidden="true">›</span>
+        </button>
+      </section>
+
+      <section class="settings-group" data-settings-group>
+        <h2 class="settings-group-title">Do‘kondan foydalanish</h2>
+        <button class="settings-row" type="button" data-settings-action="saved" data-search="saqlangan savat my order buyurtma">
+          <span class="settings-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3-5 3z"/></svg>
+          </span>
+          <span class="settings-copy"><strong>Saqlangan</strong></span>
+          <span class="settings-status" id="settingsCartStatus"></span>
+          <span class="settings-chevron" aria-hidden="true">›</span>
+        </button>
+        <button class="settings-row" type="button" data-settings-action="premium" data-search="premium oltin username">
+          <span class="settings-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M4 16.5 7.2 8l4.8 5.2L16.8 8 20 16.5H4z"/><path d="M6 19h12"/></svg>
+          </span>
+          <span class="settings-copy"><strong>Premium</strong></span>
+          <span class="settings-chevron" aria-hidden="true">›</span>
+        </button>
+        <button class="settings-row" type="button" data-settings-action="search" data-search="qidiruv filtr saralash faollik">
+          <span class="settings-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.2"/><path d="M16 16.5 20 20.5"/></svg>
+          </span>
+          <span class="settings-copy"><strong>Qidiruv va filtr</strong></span>
+          <span class="settings-chevron" aria-hidden="true">›</span>
+        </button>
+        <button class="settings-row" type="button" data-settings-action="catalog3" data-search="3l katalog username">
+          <span class="settings-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 12h8M8 15h5"/></svg>
+          </span>
+          <span class="settings-copy"><strong>3L katalog</strong></span>
+          <span class="settings-chevron" aria-hidden="true">›</span>
+        </button>
+        <button class="settings-row" type="button" data-settings-action="catalog4" data-search="4l katalog username">
+          <span class="settings-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.2"/></svg>
+          </span>
+          <span class="settings-copy"><strong>4L katalog</strong></span>
+          <span class="settings-chevron" aria-hidden="true">›</span>
+        </button>
+        <button class="settings-row" type="button" data-settings-action="platforms" data-search="platformalar instagram telegram menyu">
+          <span class="settings-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg>
+          </span>
+          <span class="settings-copy"><strong>Platformalar</strong></span>
+          <span class="settings-chevron" aria-hidden="true">›</span>
+        </button>
+      </section>
+
+      <section class="settings-group" data-settings-group>
+        <h2 class="settings-group-title">Yana</h2>
+        <a class="settings-row hidden" id="settingsAdminRow" href="/admin" data-settings-action="admin" data-search="admin panel tahrirlash">
+          <span class="settings-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 4.5v2.2M12 17.3v2.2M4.5 12h2.2M17.3 12h2.2M6.4 6.4l1.6 1.6M16 16l1.6 1.6M17.6 6.4 16 8M8 16l-1.6 1.6"/></svg>
+          </span>
+          <span class="settings-copy"><strong>Admin panel</strong></span>
+          <span class="settings-chevron" aria-hidden="true">›</span>
+        </a>
+        <a class="settings-row" href="https://t.me/cabror" target="_blank" rel="noopener" data-settings-action="help" data-search="yordam cabror savol aloqa">
+          <span class="settings-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><path d="M9.6 9.4a2.4 2.4 0 1 1 3.5 2.1c-.8.4-1.1.9-1.1 1.7"/><circle cx="12" cy="16.4" r="0.7" fill="currentColor" stroke="none"/></svg>
+          </span>
+          <span class="settings-copy"><strong>Yordam</strong></span>
+          <span class="settings-status">@CAbror</span>
+          <span class="settings-chevron" aria-hidden="true">›</span>
+        </a>
+        <button class="settings-row settings-row-danger" type="button" data-settings-action="logout" data-search="chiqish logout hisob">
+          <span class="settings-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M10 5H6.8A1.8 1.8 0 0 0 5 6.8v10.4A1.8 1.8 0 0 0 6.8 19H10"/><path d="M10 12h9M16 8.8 19.2 12 16 15.2"/></svg>
+          </span>
+          <span class="settings-copy"><strong>Chiqish</strong></span>
+          <span class="settings-chevron" aria-hidden="true">›</span>
+        </button>
+      </section>
+      <p class="settings-empty hidden" id="settingsEmpty">Hech narsa topilmadi</p>
+    </div>
+  </section>
+
+  <section class="settings-view keshbek-view" id="keshbekView" hidden aria-hidden="true" aria-labelledby="keshbekTitle">
+    <header class="settings-head">
+      <button class="settings-back" id="keshbekBack" type="button" aria-label="Orqaga">←</button>
+      <h1 id="keshbekTitle">Keshbek hisobi</h1>
+    </header>
+    <div class="keshbek-body">
+      <p class="keshbek-lead">Do‘stlaringizni referal havola orqali taklif qiling. Har 20 ta taklif uchun $5 chegirma olasiz.</p>
+      <div class="keshbek-stats">
+        <article>
+          <strong id="keshbekInvited">0</strong>
+          <span>Taklif qilinganlar</span>
+        </article>
+        <article>
+          <strong id="keshbekAvailable">$0</strong>
+          <span>Mavjud chegirma</span>
+        </article>
+        <article>
+          <strong id="keshbekEarned">$0</strong>
+          <span>Jami ishlangan</span>
+        </article>
+      </div>
+      <div class="keshbek-progress-card">
+        <div class="keshbek-progress-meta">
+          <span id="keshbekProgressLabel">0 / 20</span>
+          <span id="keshbekRemainLabel">Keyingi $5 chegirmaga 20 ta taklif qoldi</span>
+        </div>
+        <div class="keshbek-progress" role="progressbar" aria-valuemin="0" aria-valuemax="20" aria-valuenow="0" id="keshbekProgressBar">
+          <span id="keshbekProgressFill"></span>
+        </div>
+      </div>
+      <label class="keshbek-link-label">Referal havolangiz
+        <input id="keshbekLink" type="text" readonly />
+      </label>
+      <div class="keshbek-actions">
+        <button class="keshbek-btn" id="keshbekCopyBtn" type="button">Havolani nusxalash</button>
+        <button class="keshbek-btn keshbek-btn-share" id="keshbekShareBtn" type="button">Ulashish</button>
+      </div>
+      <p class="keshbek-code">Kodingiz: <strong id="keshbekCode">--------</strong></p>
+      <section class="keshbek-invited">
+        <h2>Taklif qilganlaringiz</h2>
+        <ul id="keshbekInvitedList"></ul>
+        <p class="keshbek-invited-empty" id="keshbekInvitedEmpty">Hali hech kim taklif havolangiz orqali qo‘shilmagan.</p>
+      </section>
+    </div>
+  </section>
+
   <div class="copy-toast hidden" id="copyToast" role="status">Nusxa olindi ✓</div>
   <div class="cart-toast hidden" id="cartToast" role="status"></div>
   <div class="copy-toast hidden" id="shareToast" role="status">Havola nusxa olindi ✓</div>
+  <div class="copy-toast hidden" id="referralToast" role="status">Havola nusxa olindi ✓</div>
 
   <script src="/payments.js"></script>
   <script src="/store.js"></script>
   <script src="/account.js"></script>
+  <script src="/settings.js"></script>
   <script src="/intro.js"></script>
 </body>
 </html>

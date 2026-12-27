@@ -149,6 +149,9 @@ async function migrate() {
         avatar_edited boolean not null default false,
         telegram_user_id text,
         telegram_auto_login boolean not null default true,
+        referral_code text,
+        referred_by bigint,
+        cashback_redeemed integer not null default 0,
         created_at timestamptz not null default now(),
         updated_at timestamptz not null default now()
       );
@@ -179,6 +182,7 @@ async function migrate() {
     await exec("alter table users add column if not exists telegram_user_id text");
     await exec("alter table users add column if not exists telegram_auto_login boolean not null default true");
     await exec("create unique index if not exists users_telegram_user_id_uidx on users (telegram_user_id) where telegram_user_id is not null");
+    await migrateReferralColumns();
     return;
   }
 
@@ -239,6 +243,9 @@ async function migrate() {
       avatar_edited integer not null default 0,
       telegram_user_id text,
       telegram_auto_login integer not null default 1,
+      referral_code text,
+      referred_by integer,
+      cashback_redeemed integer not null default 0,
       created_at text not null,
       updated_at text not null
     );
@@ -284,6 +291,30 @@ async function migrate() {
     await exec("alter table users add column telegram_auto_login integer not null default 1");
   }
   await exec("create unique index if not exists users_telegram_user_id_uidx on users (telegram_user_id) where telegram_user_id is not null");
+  await migrateReferralColumns();
+}
+
+async function migrateReferralColumns() {
+  if (dialect === "postgres") {
+    await exec("alter table users add column if not exists referral_code text");
+    await exec("alter table users add column if not exists referred_by bigint");
+    await exec("alter table users add column if not exists cashback_redeemed integer not null default 0");
+  } else {
+    const userColumns = await sql("select name from pragma_table_info('users')");
+    if (!userColumns.some((column) => column.name === "referral_code")) {
+      await exec("alter table users add column referral_code text");
+    }
+    if (!userColumns.some((column) => column.name === "referred_by")) {
+      await exec("alter table users add column referred_by integer");
+    }
+    if (!userColumns.some((column) => column.name === "cashback_redeemed")) {
+      await exec("alter table users add column cashback_redeemed integer not null default 0");
+    }
+  }
+  const { backfillReferralCodes } = await import("./referral.js");
+  await backfillReferralCodes();
+  await exec("create unique index if not exists users_referral_code_uidx on users (referral_code)");
+  await exec("create index if not exists users_referred_by_idx on users (referred_by)");
 }
 
 async function rebuildSqliteUsernamesNullablePrice() {

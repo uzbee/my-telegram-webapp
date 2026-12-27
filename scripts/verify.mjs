@@ -186,6 +186,13 @@ assert(storefront.body.includes('class="admin-top-btn threads-admin-btn hidden"'
 assert(!storefront.body.includes('id="adminTopBtn" href="/admin">Admin</a>'), "storefront should not show the old Admin pill label");
 assert(storefront.body.includes('aria-label="Admin"'), "Threads admin icon should keep the Admin action label");
 assert(storefront.body.includes('id="menuBtn"'), "storefront missing menu button");
+assert(storefront.body.includes('id="settingsMenuBtn"'), "storefront missing settings menu button");
+assert(storefront.body.includes("Sozlamalar va faollik"), "storefront missing settings title");
+assert(storefront.body.includes("Keshbek hisobi"), "storefront missing Keshbek hisobi");
+assert(storefront.body.includes('id="settingsSearch"'), "storefront missing settings search");
+assert(storefront.body.includes("/settings.js"), "storefront missing settings script");
+assert(storefront.body.includes("/settings.css"), "storefront missing settings styles");
+assert(storefront.body.includes("Keyingi $5 chegirmaga"), "storefront missing cashback remaining copy");
 assert(storefront.body.includes('data-platform="telegram"'), "storefront missing telegram platform");
 assert(storefront.body.includes("/assets/platforms/telegram.jpg"), "telegram logo missing");
 assert(storefront.body.includes('data-cat="3L"'), "storefront missing 3L category");
@@ -1534,6 +1541,21 @@ assert(deleted.ok, "cleanup created username failed");
   assert(await page.locator(".platform-btn").count() === 6, "plus button should open existing drawer");
   await page.click("#drawerShield");
   await page.waitForFunction(() => !document.body.classList.contains("drawer-open"));
+  await page.click("#settingsMenuBtn");
+  await page.waitForSelector("#settingsView:not([hidden])");
+  assert(await page.locator("#settingsTitle").textContent() === "Sozlamalar va faollik", "settings title mismatch");
+  assert(await page.locator('[data-settings-action="keshbek"]').isVisible(), "Keshbek hisobi row missing");
+  await page.fill("#settingsSearch", "keshbek");
+  assert(await page.locator('[data-settings-action="profile"]').evaluate((node) => node.classList.contains("is-filtered")), "settings search should hide unrelated rows");
+  await page.fill("#settingsSearch", "");
+  await page.click('[data-settings-action="keshbek"]');
+  await page.waitForSelector("#keshbekView:not([hidden])");
+  await page.waitForFunction(() => (document.getElementById("keshbekCode")?.textContent || "").length >= 6);
+  assert((await page.locator("#keshbekRemainLabel").textContent())?.includes("Keyingi $5 chegirmaga"), "keshbek remaining copy missing");
+  await page.click("#keshbekBack");
+  await page.waitForSelector("#settingsView:not([hidden])");
+  await page.click("#settingsBack");
+  await page.waitForFunction(() => document.getElementById("settingsView")?.hidden);
   await page.click("#editProfileBtn");
   await page.waitForSelector("#editProfileSheet:not([hidden])");
   await page.fill("#editBioInput", "Yangilangan bio");
@@ -1668,6 +1690,118 @@ assert(deleted.ok, "cleanup created username failed");
     await sized.close();
   }
   await browser.close();
+}
+
+{
+  const { cashbackSnapshot } = await import("../src/referral.js");
+  const cases = [
+    [0, 0, 0, 20, 0],
+    [19, 0, 19, 1, 0],
+    [20, 0, 20, 20, 5],
+    [21, 0, 1, 19, 5],
+    [40, 0, 20, 20, 10],
+    [40, 5, 20, 20, 5],
+  ];
+  for (const [invited, redeemed, progress, remaining, available] of cases) {
+    const snap = cashbackSnapshot(invited, redeemed);
+    assert(snap.progress === progress, `progress ${invited}/${redeemed} => ${snap.progress}`);
+    assert(snap.remaining === remaining, `remaining ${invited}/${redeemed} => ${snap.remaining}`);
+    assert(snap.availableUsd === available, `available ${invited}/${redeemed} => ${snap.availableUsd}`);
+    assert(snap.nextRewardLabel === `Keyingi $5 chegirmaga ${remaining} ta taklif qoldi`, "remaining label");
+  }
+}
+
+{
+  const stamp = Date.now();
+  async function registerUser(username, referralCode, ip) {
+    const res = await fetch(`${base}/api/auth/register`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "sec-fetch-site": "same-origin",
+        "x-forwarded-for": ip,
+      },
+      body: JSON.stringify({
+        username,
+        password: "verify-pass",
+        ...(referralCode ? { referralCode } : {}),
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { res, data };
+  }
+  async function referralFor(token) {
+    const res = await fetch(`${base}/api/referral`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const data = await res.json().catch(() => ({}));
+    return { res, data };
+  }
+
+  const owner = await registerUser(`refown${stamp}`, "", `203.0.113.${(stamp % 200) + 1}`);
+  assert(owner.res.status === 201, `referral owner register ${owner.res.status}`);
+  const ownerToken = owner.data.token;
+  const first = await referralFor(ownerToken);
+  assert(first.res.ok, "referral state failed");
+  assert(first.data.invitedCount === 0, `new owner invited ${first.data.invitedCount}`);
+  assert(first.data.remaining === 20, `new owner remaining ${first.data.remaining}`);
+  assert(first.data.code && first.data.code.length >= 6, "referral code missing");
+  const stable = await referralFor(ownerToken);
+  assert(stable.data.code === first.data.code, "referral code should stay stable");
+
+  const selfTry = await registerUser(`refself${stamp}`, first.data.code, `203.0.113.${((stamp + 3) % 200) + 1}`);
+  assert(selfTry.res.status === 201, "referred register should succeed");
+  const afterOne = await referralFor(ownerToken);
+  assert(afterOne.data.invitedCount === 1, `invited after one ${afterOne.data.invitedCount}`);
+
+  const dup = await registerUser(`refself${stamp}`, first.data.code, `203.0.113.${((stamp + 4) % 200) + 1}`);
+  assert(dup.res.status === 409, "duplicate username should not count twice");
+  const afterDup = await referralFor(ownerToken);
+  assert(afterDup.data.invitedCount === 1, "duplicate registration counted");
+
+  for (let i = 0; i < 18; i += 1) {
+    const invited = await registerUser(`refi${stamp}n${i}`, first.data.code, `198.51.100.${(i % 200) + 1}`);
+    assert(invited.res.status === 201, `invite ${i} status ${invited.res.status}`);
+  }
+  const at19 = await referralFor(ownerToken);
+  assert(at19.data.invitedCount === 19, `expected 19 invites, got ${at19.data.invitedCount}`);
+  assert(at19.data.availableUsd === 0, `19 invites should not award cashback, got ${at19.data.availableUsd}`);
+  assert(at19.data.remaining === 1, `19 invites remaining ${at19.data.remaining}`);
+
+  const twentieth = await registerUser(`refi${stamp}n19`, first.data.code, "198.51.100.220");
+  assert(twentieth.res.status === 201, "20th invite failed");
+  const at20 = await referralFor(ownerToken);
+  assert(at20.data.invitedCount === 20, `expected 20 invites, got ${at20.data.invitedCount}`);
+  assert(at20.data.availableUsd === 5, `20 invites should award $5, got ${at20.data.availableUsd}`);
+  assert(at20.data.progress === 20, `20 invites progress ${at20.data.progress}`);
+
+  const twentyFirst = await registerUser(`refi${stamp}n20`, first.data.code, "198.51.100.221");
+  assert(twentyFirst.res.status === 201, "21st invite failed");
+  const at21 = await referralFor(ownerToken);
+  assert(at21.data.invitedCount === 21, `expected 21 invites, got ${at21.data.invitedCount}`);
+  assert(at21.data.availableUsd === 5, `21 invites available ${at21.data.availableUsd}`);
+  assert(at21.data.remaining === 19, `21 invites remaining ${at21.data.remaining}`);
+
+  for (let i = 21; i < 40; i += 1) {
+    const invited = await registerUser(`refi${stamp}n${i}`, first.data.code, `192.0.2.${(i % 200) + 1}`);
+    assert(invited.res.status === 201, `invite ${i} status ${invited.res.status}`);
+  }
+  const at40 = await referralFor(ownerToken);
+  assert(at40.data.invitedCount === 40, `expected 40 invites, got ${at40.data.invitedCount}`);
+  assert(at40.data.availableUsd === 10, `40 invites should award $10, got ${at40.data.availableUsd}`);
+
+  const redeem = await fetch(`${base}/api/referral/redeem`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "sec-fetch-site": "same-origin",
+      authorization: `Bearer ${ownerToken}`,
+    },
+    body: JSON.stringify({ amount: 5 }),
+  });
+  const redeemed = await redeem.json().catch(() => ({}));
+  assert(redeem.ok, `redeem failed ${redeem.status}`);
+  assert(redeemed.availableUsd === 5, `available after redeem ${redeemed.availableUsd}`);
 }
 
 console.log("verify: all checks passed");
