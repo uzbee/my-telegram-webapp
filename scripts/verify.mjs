@@ -146,7 +146,17 @@ assert(!storefront.body.includes("themeToggle"), "storefront still has theme tog
 assert(storefront.body.includes("A–Z"), "storefront missing A-Z sort");
 assert(storefront.body.includes("Narx ↑"), "storefront missing price sort");
 assert(storefront.body.includes("Raqamli Mahsulot"), "storefront missing new brand");
-assert(storefront.body.includes("hursandmiz"), "storefront missing new subtitle");
+assert(storefront.body.includes("Hisobga kirish"), "storefront missing login title");
+assert(storefront.body.includes('id="authGate"'), "storefront missing login gate");
+assert(storefront.body.includes('id="profileGlass"'), "storefront missing neon profile");
+assert(storefront.body.includes("Edit profile"), "storefront missing Edit profile");
+assert(storefront.body.includes("Share profile"), "storefront missing Share profile");
+assert(storefront.body.includes('id="reelsTab"'), "storefront missing reels tab");
+assert(storefront.body.includes('id="searchPanel"'), "storefront missing search panel");
+assert(storefront.body.includes("followers"), "storefront missing followers label");
+assert(storefront.body.includes("100K"), "storefront missing decorative followers");
+assert(storefront.body.includes("/profile.css"), "storefront missing profile styles");
+assert(storefront.body.includes("/account.js"), "storefront missing account script");
 assert(!storefront.body.includes("Username Bozori"), "storefront still uses old brand");
 assert(!storefront.body.includes("deliveryChips"), "storefront still has delivery chips");
 assert(!storefront.body.includes("Instant"), "storefront still shows Instant");
@@ -176,6 +186,8 @@ assert(storefront.body.includes("/assets/platforms/telegram.jpg"), "telegram log
 assert(storefront.body.includes('data-cat="3L"'), "storefront missing 3L category");
 assert(storefront.body.includes('class="admin-top-btn hidden"'), "owner admin button should start hidden");
 assert(storefront.body.includes('class="admin-link" href="/admin"'), "footer admin link missing");
+assert(storefront.body.includes("story-note"), "storefront missing decorative story note");
+assert(storefront.body.includes('id="highlightAddBtn"'), "storefront missing highlight add button");
 assert(storefront.body.includes('data-pattern="L"'), "storefront missing L pattern filter");
 assert(storefront.body.includes('data-pattern="N"'), "storefront missing N pattern filter");
 assert(storefront.body.includes('data-pattern="M"'), "storefront missing M pattern filter");
@@ -347,6 +359,150 @@ assert(threeLPremium.data.total === 3, "premium filter should ignore len and kee
 const cheapAfterPremium = await json("/api/usernames?sort=price_asc&limit=5");
 assert(cheapAfterPremium.data.items.every((item) => item.price), "unpriced premium should not lead price_asc");
 assert(Number(cheapAfterPremium.data.items[0].price) === 65, `cheapest after premium seed ${cheapAfterPremium.data.items[0].price}`);
+
+const TINY_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+async function enterStorefront(page, account) {
+  const username = account?.username || `u${Date.now()}${Math.floor(Math.random() * 900 + 100)}`;
+  const password = account?.password || "verify-pass";
+  if (!page.url().startsWith(base)) {
+    await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+  } else if (account?.reload) {
+    await page.reload({ waitUntil: "domcontentloaded" });
+  } else if (page.url() === "about:blank" || !page.url().includes("/")) {
+    await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+  } else {
+    await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+  }
+  await page.waitForFunction(() => {
+    const intro = document.getElementById("intro");
+    const card = document.getElementById("authCard");
+    return Boolean((intro && !intro.hidden) || (card && !card.classList.contains("hidden")));
+  }, null, { timeout: 10000 });
+  const needsAuth = await page.locator("#authCard").evaluate((node) => !node.classList.contains("hidden")).catch(() => false);
+  if (needsAuth) {
+    if (account?.login) {
+      await page.click("#authTabLogin");
+    } else {
+      await page.click("#authTabRegister");
+    }
+    await page.fill("#authUsername", username);
+    await page.fill("#authPassword", password);
+    await page.click("#authSubmit");
+  }
+  await page.waitForSelector("#intro:not([hidden])", { timeout: 10000 });
+  await page.click("#introSkip");
+  await page.waitForFunction(() => document.getElementById("intro")?.hidden);
+  await page.waitForSelector("#profileGlass");
+  await page.waitForSelector("#grid .card");
+  return { username, password };
+}
+
+{
+  const shopStats = await json("/api/shop/stats");
+  assert(shopStats.res.ok, "shop stats failed");
+  assert(shopStats.data.posts === 4651, `shop posts ${shopStats.data.posts}`);
+
+  const guest = await json("/api/auth/session");
+  assert(guest.res.ok && guest.data.authenticated === false, "guest session should be logged out");
+
+  const badRegister = await fetch(`${base}/api/auth/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    body: JSON.stringify({ username: "ab", password: "123" }),
+  });
+  assert(badRegister.status === 400, `short register ${badRegister.status}`);
+
+  const username = `acct${Date.now()}`;
+  const register = await fetch(`${base}/api/auth/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    body: JSON.stringify({ username, password: "secret1" }),
+  });
+  assert(register.status === 201, `register ${register.status}`);
+  const registerCookie = register.headers.get("set-cookie") || "";
+  assert(registerCookie.includes("user_session=") && registerCookie.includes("HttpOnly"), "register cookie");
+  const registered = await register.json();
+  assert(registered.authenticated === true && registered.user?.username === username, "register payload");
+  assert(!JSON.stringify(registered).includes("secret1"), "register leaked password");
+  assert(!JSON.stringify(registered).includes("password_hash"), "register leaked hash");
+
+  const session = await fetch(`${base}/api/auth/session`, { headers: { cookie: registerCookie } });
+  const sessionData = await session.json();
+  assert(session.ok && sessionData.authenticated === true, "session persist");
+  assert(sessionData.user?.username === username, "session username");
+
+  const dup = await fetch(`${base}/api/auth/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    body: JSON.stringify({ username, password: "secret1" }),
+  });
+  assert(dup.status === 409, `duplicate register ${dup.status}`);
+
+  const badLogin = await fetch(`${base}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    body: JSON.stringify({ username, password: "wrong-password" }),
+  });
+  assert(badLogin.status === 401, `bad login ${badLogin.status}`);
+
+  const loginUser = await fetch(`${base}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    body: JSON.stringify({ username, password: "secret1" }),
+  });
+  assert(loginUser.status === 200, `user login ${loginUser.status}`);
+  const loginCookie = loginUser.headers.get("set-cookie") || registerCookie;
+
+  const profile = await fetch(`${base}/api/auth/profile`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", cookie: loginCookie },
+    body: JSON.stringify({ username: `${username}x`, bio: "Neon bio" }),
+  });
+  assert(profile.ok, `profile patch ${profile.status}`);
+  const profileData = await profile.json();
+  assert(profileData.user?.bio === "Neon bio", "bio not saved");
+
+  const avatar = await fetch(`${base}/api/auth/avatar`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", cookie: loginCookie },
+    body: JSON.stringify({ image: TINY_PNG }),
+  });
+  assert(avatar.ok, `avatar upload ${avatar.status}`);
+  const avatarData = await avatar.json();
+  assert(avatarData.user?.avatarEdited === true, "avatar should lock after first upload");
+  const avatarAgain = await fetch(`${base}/api/auth/avatar`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", cookie: loginCookie },
+    body: JSON.stringify({ image: TINY_PNG }),
+  });
+  assert(avatarAgain.status === 409, `second avatar ${avatarAgain.status}`);
+
+  for (let i = 0; i < 3; i += 1) {
+    const highlight = await fetch(`${base}/api/auth/highlights`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", cookie: loginCookie },
+      body: JSON.stringify({ image: TINY_PNG }),
+    });
+    assert(highlight.status === 201, `highlight ${i + 1} ${highlight.status}`);
+  }
+  const highlightFull = await fetch(`${base}/api/auth/highlights`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", cookie: loginCookie },
+    body: JSON.stringify({ image: TINY_PNG }),
+  });
+  assert(highlightFull.status === 409, `fourth highlight ${highlightFull.status}`);
+
+  const logoutUser = await fetch(`${base}/api/auth/logout`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", cookie: loginCookie },
+    body: "{}",
+  });
+  assert(logoutUser.ok, "user logout failed");
+  const afterLogout = await fetch(`${base}/api/auth/session`, { headers: { cookie: loginCookie } });
+  const afterLogoutData = await afterLogout.json();
+  assert(afterLogoutData.authenticated === false, "session should end after logout");
+}
 
 function signInitData(fields, token) {
   const params = new URLSearchParams();
@@ -803,10 +959,7 @@ assert(deleted.ok, "cleanup created username failed");
 {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
-  await page.click("#introSkip");
-  await page.waitForFunction(() => document.getElementById("intro")?.hidden);
-  await page.waitForSelector("#grid .card");
+  await enterStorefront(page);
 
   async function openCheckout(label) {
     await page.locator("#grid .card").first().click();
@@ -902,10 +1055,7 @@ assert(deleted.ok, "cleanup created username failed");
     { width: 1280, height: 800 },
   ]) {
     const page = await browser.newPage({ viewport: size });
-    await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
-    await page.click("#introSkip");
-    await page.waitForFunction(() => document.getElementById("intro")?.hidden);
-    await page.waitForSelector("#grid .card");
+    await enterStorefront(page);
     const overflow = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
       innerWidth: window.innerWidth,
@@ -919,6 +1069,8 @@ assert(deleted.ok, "cleanup created username failed");
     assert(!overflow.faceBackdrop || overflow.faceBackdrop === "none", `${size.width} card backdrop ${overflow.faceBackdrop}`);
 
     if (size.width === 390) {
+      await page.click("#reelsTab");
+      await page.waitForFunction(() => !document.getElementById("searchPanel")?.classList.contains("hidden"));
       const creator = page.locator(".creator-link");
       assert(await creator.isVisible(), "creator link hidden");
       assert(await creator.getAttribute("href") === "https://t.me/nx1w", "creator href");
@@ -1011,12 +1163,9 @@ assert(deleted.ok, "cleanup created username failed");
 {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+  const cartAccount = await enterStorefront(page);
   await page.evaluate(() => localStorage.removeItem("igusr_cart_v1"));
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.click("#introSkip");
-  await page.waitForFunction(() => document.getElementById("intro")?.hidden);
-  await page.waitForSelector("#grid .card");
+  await enterStorefront(page, { ...cartAccount, login: true, reload: true });
 
   const icons = await page.evaluate(() => {
     const header = document.querySelector(".brand-logo");
@@ -1056,10 +1205,7 @@ assert(deleted.ok, "cleanup created username failed");
   assert(await page.locator("#cartFabBadge").textContent() === "3", "badge should be 3");
   assert(await page.locator("#cartFabBadge").evaluate((node) => !node.classList.contains("hidden")), "badge hidden");
 
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.click("#introSkip");
-  await page.waitForFunction(() => document.getElementById("intro")?.hidden);
-  await page.waitForSelector("#grid .card");
+  await enterStorefront(page, { ...cartAccount, login: true, reload: true });
   const restored = await page.evaluate(() => JSON.parse(localStorage.getItem("igusr_cart_v1") || "[]"));
   assert(restored.length === 3, `cart persist ${restored.length}`);
   assert(await page.locator("#cartFabBadge").textContent() === "3", "badge after reload");
@@ -1081,10 +1227,7 @@ assert(deleted.ok, "cleanup created username failed");
   await page.waitForFunction(() => document.getElementById("cartSheet")?.hidden);
 
   await page.evaluate(() => localStorage.setItem("igusr_cart_v1", JSON.stringify([])));
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.click("#introSkip");
-  await page.waitForFunction(() => document.getElementById("intro")?.hidden);
-  await page.waitForSelector("#grid .card");
+  await enterStorefront(page, { ...cartAccount, login: true, reload: true });
   const multiNames = [];
   const multiPrices = [];
   for (let i = 0; i < 3; i += 1) {
@@ -1180,6 +1323,53 @@ assert(deleted.ok, "cleanup created username failed");
   assert(afterSwipeToggle === beforeSwipeToggle, "vertical swipe toggled cart");
   assert(await page.locator("#flipOverlay").evaluate((node) => node.hidden), "swipe on plus opened checkout");
 
+  await browser.close();
+}
+
+{
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#authCard:not(.hidden)");
+  assert(await page.locator("#authGate").isVisible(), "login gate should show for guests");
+  const account = await enterStorefront(page);
+  const posts = await page.locator("#statPosts").textContent();
+  assert(posts?.replace(/\s/g, "") === "4651" || posts?.includes("4 651"), `posts stat ${posts}`);
+  assert(await page.locator(".profile-stats").textContent().then((text) => text.includes("100K") && text.includes("5")), "decorative stats missing");
+  const storyEvents = await page.locator(".story-note").evaluate((node) => getComputedStyle(node).pointerEvents);
+  assert(storyEvents === "none", `story note pointer events ${storyEvents}`);
+  assert(await page.locator("#searchPanel").evaluate((node) => node.classList.contains("hidden")), "search panel should start collapsed");
+  await page.click("#reelsTab");
+  await page.waitForFunction(() => !document.getElementById("searchPanel")?.classList.contains("hidden"));
+  assert(await page.locator("#searchInput").isVisible(), "reels should open search");
+  await page.click("#reelsTab");
+  await page.waitForFunction(() => document.getElementById("searchPanel")?.classList.contains("hidden"));
+  await page.click("#menuBtn");
+  await page.waitForFunction(() => document.body.classList.contains("drawer-open"));
+  assert(await page.locator(".platform-btn").count() === 6, "plus button should open existing drawer");
+  await page.click("#drawerShield");
+  await page.waitForFunction(() => !document.body.classList.contains("drawer-open"));
+  await page.click("#editProfileBtn");
+  await page.waitForSelector("#editProfileSheet:not([hidden])");
+  await page.fill("#editBioInput", "Yangilangan bio");
+  await page.click("#editProfileForm button[type='submit']");
+  await page.waitForFunction(() => document.getElementById("editProfileSheet")?.hidden);
+  assert((await page.locator("#profileBio").textContent())?.includes("Yangilangan bio"), "edited bio missing");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await enterStorefront(page, { ...account, login: true, reload: true });
+  assert((await page.locator("#profileUsername").textContent()) === account.username, "session should persist after reload");
+  await page.close();
+
+  for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+    const sized = await browser.newPage({ viewport: size });
+    await enterStorefront(sized);
+    const overflow = await sized.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    assert(overflow.scrollWidth <= overflow.innerWidth, `profile ${size.width} overflow ${overflow.scrollWidth}`);
+    await sized.close();
+  }
   await browser.close();
 }
 

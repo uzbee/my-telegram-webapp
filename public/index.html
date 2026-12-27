@@ -3,18 +3,42 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b0b0d" />
+  <meta name="theme-color" content="#071018" />
   <title>Raqamli Mahsulot</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/profile.css" />
   <link rel="stylesheet" href="/intro.css" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
-<body class="intro-active">
-  <div class="intro" id="intro" aria-hidden="false">
+<body class="auth-locked">
+  <section class="auth-gate" id="authGate" aria-labelledby="authTitle">
+    <p class="auth-checking" id="authChecking">Tekshirilmoqda...</p>
+    <div class="auth-card neon-glass hidden" id="authCard">
+      <p class="auth-kicker">Raqamli Mahsulot</p>
+      <h1 id="authTitle">Hisobga kirish</h1>
+      <p class="auth-lead">Har bir foydalanuvchining o‘z hisobi bor. Username va parol bilan kiring yoki ro‘yxatdan o‘ting.</p>
+      <div class="auth-tabs" role="tablist">
+        <button class="auth-tab is-active" id="authTabLogin" type="button" role="tab" aria-selected="true">Kirish</button>
+        <button class="auth-tab" id="authTabRegister" type="button" role="tab" aria-selected="false">Ro‘yxatdan o‘tish</button>
+      </div>
+      <form id="authForm" class="auth-form">
+        <label>Username
+          <input id="authUsername" name="username" autocomplete="username" maxlength="24" required />
+        </label>
+        <label>Parol
+          <input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="6" maxlength="72" required />
+        </label>
+        <button class="auth-submit" id="authSubmit" type="submit">Kirish</button>
+      </form>
+      <p class="auth-error hidden" id="authError" role="alert"></p>
+    </div>
+  </section>
+
+  <div class="intro" id="intro" hidden aria-hidden="true">
     <div class="intro-bubbles" aria-hidden="true">
       <span class="intro-bubble"></span>
       <span class="intro-bubble"></span>
@@ -77,26 +101,75 @@
       <button class="drawer-cat" type="button" data-cat="3L">3L</button>
       <button class="drawer-cat is-active" type="button" data-cat="4L">4L</button>
       <button class="drawer-cat" type="button" data-cat="premium">Premium</button>
+      <button class="drawer-cat" id="accountLogoutBtn" type="button">Chiqish</button>
     </div>
   </aside>
 
   <div class="app-shell" id="appShell">
   <div class="page">
-    <header class="top">
-      <button class="menu-btn" id="menuBtn" type="button" aria-label="Menyu" aria-expanded="false" aria-controls="drawer">
-        <span></span><span></span><span></span>
-      </button>
-      <div class="brand">
-        <img class="brand-logo" src="/assets/icons/header-logo-gold.png" alt="" width="36" height="36" />
-        <div>
-          <h1>Raqamli Mahsulot</h1>
-          <p>Loyihamizga hissa qo‘shayotganingizdan hursandmiz</p>
+    <section class="profile-glass neon-glass" id="profileGlass" aria-label="Profil">
+      <header class="profile-top">
+        <button class="profile-plus menu-btn" id="menuBtn" type="button" aria-label="Post qo‘yish" aria-expanded="false" aria-controls="drawer">+</button>
+        <button class="profile-handle" id="profileHandle" type="button">
+          <span id="profileUsername">username</span>
+          <span class="profile-caret" aria-hidden="true">▾</span>
+        </button>
+        <div class="profile-top-actions">
+          <a class="admin-top-btn hidden" id="adminTopBtn" href="/admin">Admin</a>
+          <span class="profile-icon" aria-hidden="true">◎</span>
+          <span class="profile-icon" aria-hidden="true">☰</span>
+        </div>
+      </header>
+
+      <div class="profile-hero">
+        <div class="profile-avatar-wrap">
+          <span class="story-note" aria-hidden="true">Note...</span>
+          <div class="profile-avatar-ring">
+            <img class="profile-avatar brand-logo" id="profileAvatar" src="/assets/icons/header-logo-gold.png" alt="" />
+          </div>
+          <span class="story-plus" aria-hidden="true">+</span>
+        </div>
+        <div class="profile-stats">
+          <div><strong id="statPosts">0</strong><span>posts</span></div>
+          <div><strong>100K</strong><span>followers</span></div>
+          <div><strong>5</strong><span>following</span></div>
         </div>
       </div>
-      <a class="admin-top-btn hidden" id="adminTopBtn" href="/admin">Admin</a>
-    </header>
 
-    <section class="toolbar" aria-label="Qidiruv va saralash">
+      <div class="profile-bio">
+        <p id="profileBio">4 belgili Instagram username’lar. Savol bo‘lsa @CAbror ga yozing.</p>
+        <p class="profile-bio-link">t.me/Tahlilbek_bot</p>
+      </div>
+
+      <div class="profile-actions">
+        <button class="glass-pill" id="editProfileBtn" type="button">Edit profile</button>
+        <button class="glass-pill" id="shareProfileBtn" type="button">Share profile</button>
+      </div>
+
+      <div class="highlights-row" id="highlightsRow" aria-label="Highlights">
+        <button class="highlight-item highlight-add" id="highlightAddBtn" type="button">
+          <span class="highlight-circle">+</span>
+          <span class="highlight-label">New</span>
+        </button>
+      </div>
+
+      <nav class="profile-tabs" aria-label="Profil bo‘limlari">
+        <button class="profile-tab is-active" id="gridTab" type="button" aria-label="Usernamelar" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><rect x="14" y="14" width="7" height="7" rx="1.2"/></svg>
+        </button>
+        <button class="profile-tab" id="reelsTab" type="button" aria-label="Qidiruv va filtr" aria-expanded="false" aria-controls="searchPanel">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M10 9.2v5.6L15.2 12 10 9.2z"/></svg>
+        </button>
+        <button class="profile-tab is-decor" type="button" tabindex="-1" aria-hidden="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v16l-5-3-5 3z"/></svg>
+        </button>
+        <button class="profile-tab is-decor" type="button" tabindex="-1" aria-hidden="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.2"/><path d="M5 19c1.4-3.2 3.8-4.8 7-4.8S17.6 15.8 19 19"/></svg>
+        </button>
+      </nav>
+    </section>
+
+    <section class="toolbar search-panel neon-glass hidden" id="searchPanel" aria-label="Qidiruv va saralash">
       <label class="search">
         <span class="sr-only">Username qidirish</span>
         <input id="searchInput" type="search" placeholder="Username qidirish..." autocomplete="off" />
@@ -236,11 +309,39 @@
       </div>
     </div>
   </div>
+
+  <div class="edit-sheet" id="editProfileSheet" hidden>
+    <div class="edit-sheet-panel neon-glass" role="dialog" aria-modal="true" aria-labelledby="editProfileTitle">
+      <header class="edit-sheet-head">
+        <h2 id="editProfileTitle">Profilni tahrirlash</h2>
+        <button class="edit-sheet-close" id="editProfileClose" type="button" aria-label="Yopish">×</button>
+      </header>
+      <form id="editProfileForm" class="edit-profile-form">
+        <label>Username
+          <input id="editUsernameInput" maxlength="24" required />
+        </label>
+        <label>Bio
+          <textarea id="editBioInput" maxlength="160" rows="3"></textarea>
+        </label>
+        <label class="avatar-edit-label">Profil rasmi
+          <input id="avatarFileInput" type="file" accept="image/*" />
+        </label>
+        <p class="avatar-lock-note hidden" id="avatarLockNote">Profil rasmini faqat 1 marta o‘zgartirish mumkin. Rasm allaqachon saqlangan.</p>
+        <button class="auth-submit" type="submit">Saqlash</button>
+      </form>
+      <p class="auth-error hidden" id="editProfileError" role="alert"></p>
+      <button class="glass-pill logout-pill" id="editLogoutBtn" type="button">Chiqish</button>
+    </div>
+  </div>
+  <input class="sr-only" id="highlightFileInput" type="file" accept="image/*" />
+
   <div class="copy-toast hidden" id="copyToast" role="status">Nusxa olindi ✓</div>
   <div class="cart-toast hidden" id="cartToast" role="status"></div>
+  <div class="copy-toast hidden" id="shareToast" role="status">Havola nusxa olindi ✓</div>
 
   <script src="/payments.js"></script>
   <script src="/store.js"></script>
+  <script src="/account.js"></script>
   <script src="/intro.js"></script>
 </body>
 </html>

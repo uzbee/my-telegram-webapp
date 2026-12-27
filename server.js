@@ -32,6 +32,29 @@ import {
   isAdminLoginMatch,
   verifyTelegramInitData,
 } from "./src/telegramAuth.js";
+import {
+  USER_SESSION_COOKIE,
+  accountUsernameOk,
+  bioOk,
+  clearUserLoginFailures,
+  clearUserSessionCookie,
+  createUserSession,
+  destroyUserSession,
+  hashPassword,
+  imageDataOk,
+  loadHighlights,
+  loadUserById,
+  loginAllowedForUsers,
+  nextUserId,
+  passwordMatches,
+  passwordOk,
+  publicUser,
+  recordUserLoginFailure,
+  requireUser,
+  setUserSessionCookie,
+  userIdFromSession,
+  DEFAULT_BIO,
+} from "./src/userAuth.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -40,7 +63,7 @@ const HOST = "0.0.0.0";
 const app = express();
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
-app.use(express.json({ limit: "32kb" }));
+app.use(express.json({ limit: "280kb" }));
 
 let ready = false;
 let seedInfo = { total: 0, source: 0 };
@@ -127,6 +150,167 @@ app.get("/api/health", async (_req, res) => {
     total,
     storage: storageInfo().engine,
   });
+});
+
+app.get("/api/shop/stats", async (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const posts = Number((await sql("select count(*) as count from usernames"))[0]?.count ?? 0);
+  res.json({ posts });
+});
+
+async function sessionUserPayload(user) {
+  const highlights = await loadHighlights(user.id);
+  return { authenticated: true, user: publicUser(user, highlights) };
+}
+
+app.get("/api/auth/session", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const userId = await userIdFromSession(readCookie(req, USER_SESSION_COOKIE));
+  if (!userId) return res.json({ authenticated: false, user: null });
+  const user = await loadUserById(userId);
+  if (!user) return res.json({ authenticated: false, user: null });
+  res.json(await sessionUserPayload(user));
+});
+
+app.post("/api/auth/register", requireWriteOrigin, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const ip = clientIp(req);
+  if (!(await loginAllowedForUsers(ip))) {
+    return res.status(429).json({ error: "too_many_attempts" });
+  }
+  const username = String(req.body?.username ?? "").trim();
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  if (!accountUsernameOk(username) || !passwordOk(password)) {
+    return res.status(400).json({ error: "invalid_input" });
+  }
+  const existing = await sql("select id from users where username_key = ?", [username.toLowerCase()]);
+  if (existing.length) return res.status(409).json({ error: "exists" });
+  const hashed = await hashPassword(password);
+  const stamp = nowIso();
+  let userId;
+  if (dialect === "postgres") {
+    const inserted = await sql(
+      `insert into users (username, username_key, password_hash, password_salt, bio, avatar_edited, created_at, updated_at)
+       values (?, ?, ?, ?, ?, false, ?, ?)
+       returning id`,
+      [username, username.toLowerCase(), hashed.hash, hashed.salt, DEFAULT_BIO, stamp, stamp],
+    );
+    userId = Number(inserted[0].id);
+  } else {
+    userId = await nextUserId();
+    await sql(
+      `insert into users (id, username, username_key, password_hash, password_salt, bio, avatar_edited, created_at, updated_at)
+       values (?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+      [userId, username, username.toLowerCase(), hashed.hash, hashed.salt, DEFAULT_BIO, stamp, stamp],
+    );
+  }
+  await clearUserLoginFailures(ip);
+  const session = await createUserSession(userId);
+  setUserSessionCookie(req, res, session.token, session.expiresAt);
+  const user = await loadUserById(userId);
+  res.status(201).json(await sessionUserPayload(user));
+});
+
+app.post("/api/auth/login", requireWriteOrigin, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const ip = clientIp(req);
+  if (!(await loginAllowedForUsers(ip))) {
+    return res.status(429).json({ error: "too_many_attempts" });
+  }
+  const username = String(req.body?.username ?? "").trim();
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  const dummy = { salt: "00".repeat(16), hash: "00".repeat(64) };
+  const rows = accountUsernameOk(username)
+    ? await sql(
+      "select id, username, username_key, password_hash, password_salt, bio, avatar_data, avatar_edited from users where username_key = ?",
+      [username.toLowerCase()],
+    )
+    : [];
+  const row = rows[0];
+  const matched = await passwordMatches(password, row?.password_salt || dummy.salt, row?.password_hash || dummy.hash);
+  if (!row || !matched || !passwordOk(password)) {
+    await recordUserLoginFailure(ip);
+    return res.status(401).json({ error: "unauthorized" });
+  }
+  await clearUserLoginFailures(ip);
+  const session = await createUserSession(Number(row.id));
+  setUserSessionCookie(req, res, session.token, session.expiresAt);
+  res.json(await sessionUserPayload(row));
+});
+
+app.post("/api/auth/logout", requireWriteOrigin, async (req, res) => {
+  await destroyUserSession(readCookie(req, USER_SESSION_COOKIE));
+  clearUserSessionCookie(req, res);
+  res.json({ ok: true });
+});
+
+app.patch("/api/auth/profile", requireWriteOrigin, requireUser, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const current = req.user;
+  const username = req.body?.username == null ? current.username : String(req.body.username).trim();
+  const bio = req.body?.bio == null ? (current.bio || DEFAULT_BIO) : String(req.body.bio);
+  if (!accountUsernameOk(username) || !bioOk(bio)) {
+    return res.status(400).json({ error: "invalid_input" });
+  }
+  const clash = await sql("select id from users where username_key = ? and id <> ?", [
+    username.toLowerCase(),
+    current.id,
+  ]);
+  if (clash.length) return res.status(409).json({ error: "exists" });
+  await sql(
+    "update users set username = ?, username_key = ?, bio = ?, updated_at = ? where id = ?",
+    [username, username.toLowerCase(), bio.trim() || DEFAULT_BIO, nowIso(), current.id],
+  );
+  const user = await loadUserById(current.id);
+  res.json(await sessionUserPayload(user));
+});
+
+app.post("/api/auth/avatar", requireWriteOrigin, requireUser, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const current = req.user;
+  if (Number(current.avatar_edited) === 1 || current.avatar_edited === true) {
+    return res.status(409).json({ error: "avatar_locked" });
+  }
+  const image = typeof req.body?.image === "string" ? req.body.image : "";
+  if (!imageDataOk(image)) return res.status(400).json({ error: "invalid_input" });
+  const editedFlag = dialect === "postgres" ? true : 1;
+  const unlocked = dialect === "postgres" ? false : 0;
+  await sql(
+    "update users set avatar_data = ?, avatar_edited = ?, updated_at = ? where id = ? and avatar_edited = ?",
+    [image, editedFlag, nowIso(), current.id, unlocked],
+  );
+  const user = await loadUserById(current.id);
+  if (!(Number(user.avatar_edited) === 1 || user.avatar_edited === true) || user.avatar_data !== image) {
+    return res.status(409).json({ error: "avatar_locked" });
+  }
+  res.json(await sessionUserPayload(user));
+});
+
+app.post("/api/auth/highlights", requireWriteOrigin, requireUser, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const image = typeof req.body?.image === "string" ? req.body.image : "";
+  if (!imageDataOk(image)) return res.status(400).json({ error: "invalid_input" });
+  const existing = await loadHighlights(req.user.id);
+  if (existing.length >= 3) return res.status(409).json({ error: "highlights_full" });
+  const used = new Set(existing.map((item) => Number(item.slot)));
+  let slot = 1;
+  while (used.has(slot) && slot <= 3) slot += 1;
+  if (slot > 3) return res.status(409).json({ error: "highlights_full" });
+  const stamp = nowIso();
+  if (dialect === "postgres") {
+    await sql(
+      "insert into user_highlights (user_id, slot, image_data, created_at) values (?, ?, ?, ?)",
+      [req.user.id, slot, image, stamp],
+    );
+  } else {
+    const nextId = Number((await sql("select coalesce(max(id), 0) as max_id from user_highlights"))[0]?.max_id ?? 0) + 1;
+    await sql(
+      "insert into user_highlights (id, user_id, slot, image_data, created_at) values (?, ?, ?, ?, ?)",
+      [nextId, req.user.id, slot, image, stamp],
+    );
+  }
+  const user = await loadUserById(req.user.id);
+  res.status(201).json(await sessionUserPayload(user));
 });
 
 app.get("/api/usernames", async (req, res) => {

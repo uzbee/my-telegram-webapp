@@ -9,9 +9,10 @@
   const darkLockup = intro.querySelector(".intro-lockup-dark");
   const skipBtn = document.getElementById("introSkip");
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const started = performance.now();
   let raf = 0;
   let finished = false;
+  let started = 0;
+  let running = false;
 
   const HOLD_END = 0.65;
   const SWEEP_END = 1.55;
@@ -82,6 +83,7 @@
   function finish() {
     if (finished) return;
     finished = true;
+    running = false;
     cancelAnimationFrame(raf);
     raf = 0;
     intro.classList.add("is-leaving");
@@ -105,19 +107,31 @@
     raf = requestAnimationFrame(tick);
   }
 
-  skipBtn?.addEventListener("click", finish);
+  function startStoreIntro() {
+    if (running || finished) return;
+    running = true;
+    finished = false;
+    started = performance.now();
+    intro.hidden = false;
+    intro.classList.remove("is-leaving", "is-fading", "is-reduced");
+    intro.style.pointerEvents = "auto";
+    intro.setAttribute("aria-hidden", "false");
+    skipBtn?.addEventListener("click", finish);
 
-  if (reduceMotion) {
-    intro.classList.add("is-reduced");
-    draw(SETTLE_END);
-    window.setTimeout(finish, 200);
-    return;
+    if (reduceMotion) {
+      intro.classList.add("is-reduced");
+      draw(SETTLE_END);
+      window.setTimeout(finish, 200);
+      return;
+    }
+
+    document.body.classList.add("intro-active");
+    draw(0);
+    raf = requestAnimationFrame(tick);
+    window.setTimeout(() => {
+      if (!finished) finish();
+    }, 2800);
   }
 
-  document.body.classList.add("intro-active");
-  draw(0);
-  raf = requestAnimationFrame(tick);
-  window.setTimeout(() => {
-    if (!finished) finish();
-  }, 2800);
+  window.startStoreIntro = startStoreIntro;
 })();

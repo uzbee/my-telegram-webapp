@@ -138,6 +138,37 @@ async function migrate() {
         sort_order integer not null default 0,
         updated_at text
       );
+      create table if not exists users (
+        id bigserial primary key,
+        username text not null,
+        username_key text not null unique,
+        password_hash text not null,
+        password_salt text not null,
+        bio text not null default '',
+        avatar_data text,
+        avatar_edited boolean not null default false,
+        created_at timestamptz not null default now(),
+        updated_at timestamptz not null default now()
+      );
+      create table if not exists user_sessions (
+        token_hash text primary key,
+        user_id bigint not null references users(id) on delete cascade,
+        expires_at timestamptz not null
+      );
+      create index if not exists user_sessions_user_idx on user_sessions (user_id);
+      create table if not exists user_login_attempts (
+        ip text primary key,
+        attempts integer not null default 0,
+        window_started_at timestamptz not null default now()
+      );
+      create table if not exists user_highlights (
+        id bigserial primary key,
+        user_id bigint not null references users(id) on delete cascade,
+        slot integer not null check (slot >= 1 and slot <= 3),
+        image_data text not null,
+        created_at timestamptz not null default now(),
+        unique (user_id, slot)
+      );
     `);
     await exec("alter table usernames add column if not exists pin_rank integer");
     await exec("alter table usernames add column if not exists is_premium boolean not null default false");
@@ -191,6 +222,37 @@ async function migrate() {
       enabled integer not null default 1,
       sort_order integer not null default 0,
       updated_at text
+    );
+    create table if not exists users (
+      id integer primary key,
+      username text not null,
+      username_key text not null unique,
+      password_hash text not null,
+      password_salt text not null,
+      bio text not null default '',
+      avatar_data text,
+      avatar_edited integer not null default 0,
+      created_at text not null,
+      updated_at text not null
+    );
+    create table if not exists user_sessions (
+      token_hash text primary key,
+      user_id integer not null,
+      expires_at text not null
+    );
+    create index if not exists user_sessions_user_idx on user_sessions (user_id);
+    create table if not exists user_login_attempts (
+      ip text primary key,
+      attempts integer not null default 0,
+      window_started_at text not null
+    );
+    create table if not exists user_highlights (
+      id integer primary key,
+      user_id integer not null,
+      slot integer not null check (slot >= 1 and slot <= 3),
+      image_data text not null,
+      created_at text not null,
+      unique (user_id, slot)
     );
   `);
 
