@@ -1,6 +1,6 @@
 # Raqamli Mahsulot — Telegram Web App
 
-Bu loyiha 4 belgili Instagram username’larni ko‘rish va to‘lov usullarini tanlash uchun mobilga mos Telegram Web App. Do‘kon sahifasi ochiq: qidiruv, kartochka orqali demo to‘lov oynasi va `@cabror` chat havolasi kirishsiz ishlaydi. Ochiq do‘konda yakuniy sotuv narxlari ko‘rinadi. Boshlang‘ich narxlarga bir marta `+$40` qo‘shilgan. Narxlarni o‘zgartirish faqat admin panel orqali, `ADMIN_PASSWORD` bilan himoyalangan.
+Bu loyiha 4 belgili Instagram username’larni ko‘rish va to‘lov usullarini tanlash uchun mobilga mos Telegram Web App. Do‘konga kirish uchun har bir foydalanuvchi o‘z username va paroli bilan hisob ochadi. Kirgandan so‘ng neon-glass profil, qidiruv va kartochka orqali demo to‘lov oynasi ishlaydi. Ochiq do‘konda yakuniy sotuv narxlari ko‘rinadi. Boshlang‘ich narxlarga bir marta `+$40` qo‘shilgan. Narxlarni o‘zgartirish faqat admin panel orqali, `ADMIN_PASSWORD` bilan himoyalangan.
 
 Ma’lumotlar serverda saqlanadi. Admin narxni o‘zgartirsa, yangi qiymat bazada saqlanadi va admin panelda darhol ko‘rinadi. Do‘kon kartochkalari 4 ustunda, qora va oltin mavzuda chiqadi. Premium username’lar bazadagi `is_premium` belgisi orqali chiqadi. `c77r` mavjud narxini saqlaydi, `o222` va `77xx` esa admin narx qo‘ymaguncha `Kelishuv` deb ko‘rinadi. To‘lov rekvizitlari bazada saqlanadi, `public/payments.js` zaxira DEMO qiymatlarni beradi.
 
@@ -17,7 +17,7 @@ npm start
 
 Brauzerda oching: [http://127.0.0.1:3000](http://127.0.0.1:3000)
 
-- Do‘kon: `/`
+- Do‘kon: `/` (avval login yoki ro‘yxatdan o‘tish)
 - Admin panel: `/admin`
 - Holat tekshiruvi: `/api/health`
 

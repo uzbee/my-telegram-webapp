@@ -34,6 +34,7 @@ const drawerShield = document.getElementById("drawerShield");
 const soonPanel = document.getElementById("soonPanel");
 const soonTitle = document.getElementById("soonTitle");
 const soonText = document.getElementById("soonText");
+const searchPanel = document.getElementById("searchPanel");
 const catalogBits = [
   document.querySelector(".toolbar"),
   document.getElementById("grid"),
@@ -452,6 +453,9 @@ function syncPatternButtons() {
 
 function setCatalogVisible(visible) {
   catalogBits.forEach((node) => node?.classList.toggle("hidden", !visible));
+  if (visible && searchPanel && document.getElementById("reelsTab")?.getAttribute("aria-expanded") !== "true") {
+    searchPanel.classList.add("hidden");
+  }
   if (!visible) emptyEl.classList.add("hidden");
 }
 
