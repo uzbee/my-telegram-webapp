@@ -27,7 +27,9 @@
   const editUsernameInput = document.getElementById("editUsernameInput");
   const editBioInput = document.getElementById("editBioInput");
   const avatarFileInput = document.getElementById("avatarFileInput");
+  const avatarPreview = document.getElementById("avatarPreview");
   const avatarLockNote = document.getElementById("avatarLockNote");
+  const avatarEditHint = document.getElementById("avatarEditHint");
   const editProfileError = document.getElementById("editProfileError");
   const shareToast = document.getElementById("shareToast");
   const authReferralHint = document.getElementById("authReferralHint");
@@ -44,6 +46,7 @@
     avatar_already_edited: "Profil rasmini faqat 1 marta o‘zgartirish mumkin.",
     avatar_locked: "Profil rasmini faqat 1 marta o‘zgartirish mumkin.",
     image_too_large: "Rasm juda katta. Boshqa rasm tanlang.",
+    invalid_image: "Faqat JPEG, PNG yoki WEBP rasm tanlang.",
     invalid_password: "Parol kamida 6 belgi bo‘lsin.",
     invalid_input: "Ma’lumotlarni tekshirib qayta saqlang.",
     unauthorized: "Username yoki parol noto‘g‘ri.",
@@ -55,6 +58,9 @@
   let currentUser = null;
   let sessionToken = "";
   let toastTimer = 0;
+  let avatarUploadBusy = false;
+  const MAX_IMAGE_CHARS = 180000;
+  const MAX_SOURCE_BYTES = 15 * 1024 * 1024;
 
   function showError(node, message) {
     if (!node) return;
@@ -281,21 +287,28 @@
     highlightAddBtn.disabled = full;
   }
 
+  function applyAvatarPreview(src) {
+    const next = src || DEFAULT_AVATAR;
+    if (profileAvatar) profileAvatar.src = next;
+    if (avatarPreview) avatarPreview.src = next;
+  }
+
   function renderUser(user) {
     currentUser = user;
     if (!user) return;
     if (profileUsername) profileUsername.textContent = user.username;
     if (profileBio) profileBio.textContent = user.bio || "";
-    if (profileAvatar) profileAvatar.src = user.avatar || DEFAULT_AVATAR;
+    applyAvatarPreview(user.avatar || DEFAULT_AVATAR);
     renderHighlights(user);
     if (editUsernameInput) editUsernameInput.value = user.username;
     if (editBioInput) editBioInput.value = user.bio || "";
     const locked = user.avatarEdited === true;
     if (avatarFileInput) {
       avatarFileInput.disabled = locked;
-      avatarFileInput.value = "";
+      if (locked) avatarFileInput.value = "";
     }
     avatarLockNote?.classList.toggle("hidden", !locked);
+    avatarEditHint?.classList.toggle("hidden", locked);
   }
 
   function unlockApp() {
@@ -322,17 +335,130 @@
     authCard?.classList.add("hidden");
   }
 
-  async function compressImage(file, maxSide = 280, quality = 0.72) {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const ctx = canvas.getContext("2d");
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  function imageFileIssue(file) {
+    if (!file) return "invalid_image";
+    if (Number(file.size) > MAX_SOURCE_BYTES) return "image_too_large";
+    const type = String(file.type || "").toLowerCase();
+    if (type && !type.startsWith("image/")) return "invalid_image";
+    return null;
+  }
+
+  function loadHtmlImage(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        resolve(img);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("decode"));
+      };
+      img.src = url;
+    });
+  }
+
+  async function decodeImage(file) {
+    if (typeof createImageBitmap === "function") {
+      try {
+        return await createImageBitmap(file);
+      } catch {
+        // Telegram WebView and some phone formats need the Image fallback.
+      }
+    }
+    return loadHtmlImage(file);
+  }
+
+  function canvasToDataUrl(canvas, quality) {
     const webp = canvas.toDataURL("image/webp", quality);
     if (webp.startsWith("data:image/webp")) return webp;
-    return canvas.toDataURL("image/jpeg", quality);
+    const jpeg = canvas.toDataURL("image/jpeg", quality);
+    if (jpeg.startsWith("data:image/jpeg") || jpeg.startsWith("data:image/jpg")) return jpeg;
+    return canvas.toDataURL("image/png");
+  }
+
+  function imageDataLooksValid(value) {
+    return typeof value === "string"
+      && value.length >= 32
+      && value.length <= MAX_IMAGE_CHARS
+      && /^data:image\/(jpeg|jpg|png|webp);base64,/.test(value);
+  }
+
+  async function compressImage(file, maxSide = 280, quality = 0.72) {
+    const source = await decodeImage(file);
+    const width = source.width || source.naturalWidth || 0;
+    const height = source.height || source.naturalHeight || 0;
+    if (!width || !height) {
+      source.close?.();
+      throw new Error("decode");
+    }
+    let side = maxSide;
+    let nextQuality = quality;
+    let dataUrl = "";
+    try {
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        const scale = Math.min(1, side / Math.max(width, height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("decode");
+        ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+        dataUrl = canvasToDataUrl(canvas, nextQuality);
+        if (imageDataLooksValid(dataUrl)) return dataUrl;
+        side = Math.max(96, Math.round(side * 0.75));
+        nextQuality = Math.max(0.45, nextQuality - 0.08);
+      }
+    } finally {
+      source.close?.();
+    }
+    if (dataUrl.length > MAX_IMAGE_CHARS) {
+      const error = new Error("too_large");
+      error.code = "image_too_large";
+      throw error;
+    }
+    throw new Error("decode");
+  }
+
+  async function waitForAvatarIdle() {
+    while (avatarUploadBusy) {
+      await new Promise((resolve) => window.setTimeout(resolve, 40));
+    }
+  }
+
+  async function saveAvatarFromFile(file) {
+    const issue = imageFileIssue(file);
+    if (issue) {
+      showError(editProfileError, messageFor(issue));
+      return false;
+    }
+    try {
+      const image = await compressImage(file, 256, 0.74);
+      applyAvatarPreview(image);
+      const avatarRes = await api("/api/auth/avatar", {
+        method: "POST",
+        body: JSON.stringify({ image }),
+      });
+      if (!avatarRes.res.ok) {
+        applyAvatarPreview(currentUser?.avatar || DEFAULT_AVATAR);
+        showError(
+          editProfileError,
+          messageFor(avatarRes.data.error, "Rasm saqlanmadi. Boshqa rasm tanlang."),
+        );
+        return false;
+      }
+      renderUser(avatarRes.data.user);
+      return true;
+    } catch (error) {
+      applyAvatarPreview(currentUser?.avatar || DEFAULT_AVATAR);
+      const code = error?.code === "image_too_large" ? "image_too_large" : "invalid_image";
+      showError(
+        editProfileError,
+        messageFor(code, "Rasmni o‘qib bo‘lmadi. JPEG, PNG yoki WEBP tanlang."),
+      );
+      return false;
+    }
   }
 
   function showShareToast(message) {
@@ -473,6 +599,8 @@
       return;
     }
     try {
+      const pendingAvatar = avatarFileInput?.files?.[0] || null;
+      await waitForAvatarIdle();
       const { res, data } = await api("/api/auth/profile", {
         method: "PATCH",
         body: JSON.stringify({ username, bio }),
@@ -482,22 +610,32 @@
         return;
       }
       renderUser(data.user);
-      const file = avatarFileInput?.files?.[0];
-      if (file && currentUser && !currentUser.avatarEdited) {
-        const image = await compressImage(file, 256, 0.74);
-        const avatarRes = await api("/api/auth/avatar", {
-          method: "POST",
-          body: JSON.stringify({ image }),
-        });
-        if (!avatarRes.res.ok) {
-          showError(editProfileError, messageFor(avatarRes.data.error, "Rasm saqlanmadi. Boshqa rasm tanlang."));
-          return;
+      if (pendingAvatar && currentUser && !currentUser.avatarEdited) {
+        avatarUploadBusy = true;
+        try {
+          const saved = await saveAvatarFromFile(pendingAvatar);
+          if (!saved) return;
+        } finally {
+          avatarUploadBusy = false;
         }
-        renderUser(avatarRes.data.user);
       }
       closeEditSheet();
     } catch {
       showError(editProfileError, "Saqlashda xatolik yuz berdi.");
+    }
+  });
+
+  avatarFileInput?.addEventListener("change", async () => {
+    const file = avatarFileInput.files?.[0];
+    showError(editProfileError, "");
+    if (!file || !currentUser || currentUser.avatarEdited) return;
+    if (avatarUploadBusy) return;
+    avatarUploadBusy = true;
+    try {
+      await saveAvatarFromFile(file);
+    } finally {
+      avatarUploadBusy = false;
+      if (avatarFileInput && !currentUser?.avatarEdited) avatarFileInput.value = "";
     }
   });
 
@@ -510,6 +648,11 @@
     const file = highlightFileInput.files?.[0];
     highlightFileInput.value = "";
     if (!file) return;
+    const issue = imageFileIssue(file);
+    if (issue) {
+      showShareToast(messageFor(issue, "Highlight uchun JPEG, PNG yoki WEBP tanlang."));
+      return;
+    }
     try {
       const image = await compressImage(file, 220, 0.7);
       const { res, data } = await api("/api/auth/highlights", {
@@ -521,8 +664,9 @@
         return;
       }
       renderUser(data.user);
-    } catch {
-      showShareToast("Highlight saqlanmadi.");
+    } catch (error) {
+      const code = error?.code === "image_too_large" ? "image_too_large" : "invalid_image";
+      showShareToast(messageFor(code, "Highlight saqlanmadi."));
     }
   });
 

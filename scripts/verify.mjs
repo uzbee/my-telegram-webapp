@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -157,6 +157,8 @@ assert(storefront.body.includes("followers"), "storefront missing followers labe
 assert(storefront.body.includes("100K"), "storefront missing decorative followers");
 assert(storefront.body.includes("/profile.css"), "storefront missing profile styles");
 assert(storefront.body.includes("/account.js"), "storefront missing account script");
+assert(storefront.body.includes('id="avatarFileInput"'), "storefront missing avatar file input");
+assert(storefront.body.includes('id="avatarPreview"'), "storefront missing avatar preview");
 assert(!storefront.body.includes("Username Bozori"), "storefront still uses old brand");
 assert(!storefront.body.includes("deliveryChips"), "storefront still has delivery chips");
 assert(!storefront.body.includes("Instant"), "storefront still shows Instant");
@@ -579,6 +581,10 @@ async function enterStorefront(page, account) {
   assert(avatar.ok, `avatar upload ${avatar.status}`);
   const avatarData = await avatar.json();
   assert(avatarData.user?.avatarEdited === true, "avatar should lock after first upload");
+  assert(avatarData.user?.avatar === TINY_PNG, "avatar data missing from upload response");
+  const sessionAfterAvatar = await fetch(`${base}/api/auth/session`, { headers: { cookie: loginCookie } });
+  const sessionAfterAvatarData = await sessionAfterAvatar.json();
+  assert(sessionAfterAvatarData.user?.avatar === TINY_PNG, "avatar should persist in session");
   const avatarAgain = await fetch(`${base}/api/auth/avatar`, {
     method: "POST",
     headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", cookie: loginCookie },
@@ -599,6 +605,36 @@ async function enterStorefront(page, account) {
   });
   assert(tooLarge.status === 400, `large avatar ${tooLarge.status}`);
   assert((await tooLarge.json()).error === "image_too_large", "image too large code");
+
+  const invalidAvatar = await fetch(`${base}/api/auth/avatar`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "sec-fetch-site": "same-origin",
+      authorization: `Bearer ${shortAccount.token}`,
+    },
+    body: JSON.stringify({ image: "data:text/plain;base64,SGVsbG8=" }),
+  });
+  assert(invalidAvatar.status === 400, `invalid avatar ${invalidAvatar.status}`);
+  assert((await invalidAvatar.json()).error === "invalid_input", "invalid avatar code");
+
+  const spacedPng = TINY_PNG.replace("base64,", "base64,\n");
+  const spacedAvatar = await fetch(`${base}/api/auth/avatar`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "sec-fetch-site": "same-origin",
+      authorization: `Bearer ${shortAccount.token}`,
+    },
+    body: JSON.stringify({ image: spacedPng }),
+  });
+  assert(spacedAvatar.ok, `spaced avatar ${spacedAvatar.status}`);
+  const spacedAvatarData = await spacedAvatar.json();
+  assert(spacedAvatarData.user?.avatar === TINY_PNG, "spaced avatar should be normalized");
+  const shortSession = await fetch(`${base}/api/auth/session`, {
+    headers: { authorization: `Bearer ${shortAccount.token}` },
+  });
+  assert((await shortSession.json()).user?.avatar === TINY_PNG, "short account avatar should persist");
 
   for (let i = 0; i < 3; i += 1) {
     const highlight = await fetch(`${base}/api/auth/highlights`, {
@@ -1586,6 +1622,55 @@ assert(deleted.ok, "cleanup created username failed");
   await enterStorefront(page, { ...account, login: true, reload: true });
   assert((await page.locator("#profileUsername").textContent()) === savedName, "session should persist after reload");
   await page.close();
+
+  {
+    const avatarPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const avatarAccount = await enterStorefront(avatarPage);
+    const beforeAvatar = await avatarPage.locator("#profileAvatar").getAttribute("src");
+    assert(beforeAvatar?.includes("header-logo-gold.png"), `default avatar ${beforeAvatar}`);
+    await avatarPage.click("#editProfileBtn");
+    await avatarPage.waitForSelector("#editProfileSheet:not([hidden])");
+    const pngPath = path.join(tmpdir(), `avatar-${Date.now()}.png`);
+    writeFileSync(pngPath, Buffer.from(TINY_PNG.split(",")[1], "base64"));
+    await avatarPage.setInputFiles("#avatarFileInput", pngPath);
+    await avatarPage.waitForFunction(() => {
+      const src = document.getElementById("profileAvatar")?.getAttribute("src") || "";
+      return src.startsWith("data:image/");
+    }, null, { timeout: 8000 });
+    const previewSrc = await avatarPage.locator("#avatarPreview").getAttribute("src");
+    assert(previewSrc?.startsWith("data:image/"), `avatar preview ${previewSrc}`);
+    await avatarPage.click("#editProfileClose");
+    await avatarPage.waitForFunction(() => document.getElementById("editProfileSheet")?.hidden);
+    const liveSrc = await avatarPage.locator("#profileAvatar").getAttribute("src");
+    assert(liveSrc?.startsWith("data:image/"), `profile avatar after select ${liveSrc}`);
+    await enterStorefront(avatarPage, { ...avatarAccount, login: true, reload: true });
+    const reloadedSrc = await avatarPage.locator("#profileAvatar").getAttribute("src");
+    assert(reloadedSrc?.startsWith("data:image/"), `avatar should persist after reload ${reloadedSrc}`);
+    await avatarPage.click("#editProfileBtn");
+    await avatarPage.waitForSelector("#editProfileSheet:not([hidden])");
+    assert(await avatarPage.locator("#avatarFileInput").isDisabled(), "avatar input should lock after first upload");
+    assert(await avatarPage.locator("#avatarLockNote").isVisible(), "avatar lock note missing");
+    await avatarPage.close();
+  }
+
+  {
+    const invalidPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await enterStorefront(invalidPage);
+    await invalidPage.click("#editProfileBtn");
+    await invalidPage.waitForSelector("#editProfileSheet:not([hidden])");
+    const badPath = path.join(tmpdir(), `avatar-bad-${Date.now()}.txt`);
+    writeFileSync(badPath, "not-an-image");
+    await invalidPage.setInputFiles("#avatarFileInput", badPath);
+    await invalidPage.waitForFunction(() => {
+      const text = document.getElementById("editProfileError")?.textContent || "";
+      return text.includes("JPEG") || text.includes("PNG") || text.includes("WEBP") || text.includes("rasm");
+    }, null, { timeout: 5000 });
+    const invalidError = await invalidPage.locator("#editProfileError").textContent();
+    assert(invalidError && invalidError.length > 8, `invalid avatar error ${invalidError}`);
+    const unchanged = await invalidPage.locator("#profileAvatar").getAttribute("src");
+    assert(unchanged?.includes("header-logo-gold.png"), `invalid file changed avatar ${unchanged}`);
+    await invalidPage.close();
+  }
 
   for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
     const sized = await browser.newPage({ viewport: size });

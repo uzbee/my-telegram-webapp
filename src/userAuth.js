@@ -40,10 +40,17 @@ export function bioOk(value) {
   return typeof value === "string" && value.length <= 160;
 }
 
+export function normalizeImageData(value) {
+  if (typeof value !== "string") return "";
+  const compact = value.trim().replace(/\s+/g, "");
+  return compact.replace(/^data:image\/jpg;/i, "data:image/jpeg;");
+}
+
 export function imageDataIssue(value) {
-  if (typeof value !== "string" || value.length < 32) return "invalid_input";
-  if (value.length > MAX_IMAGE_CHARS) return "image_too_large";
-  if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(value)) return "invalid_input";
+  const image = normalizeImageData(value);
+  if (image.length < 32) return "invalid_input";
+  if (image.length > MAX_IMAGE_CHARS) return "image_too_large";
+  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) return "invalid_input";
   return null;
 }
 

@@ -43,6 +43,7 @@ import {
   destroyUserSession,
   hashPassword,
   imageDataIssue,
+  normalizeImageData,
   isUniqueViolation,
   linkTelegramUser,
   loadHighlights,
@@ -364,7 +365,7 @@ app.post("/api/auth/avatar", requireWriteOrigin, requireUser, async (req, res) =
   if (Number(current.avatar_edited) === 1 || current.avatar_edited === true) {
     return res.status(409).json({ error: "avatar_already_edited" });
   }
-  const image = typeof req.body?.image === "string" ? req.body.image : "";
+  const image = normalizeImageData(typeof req.body?.image === "string" ? req.body.image : "");
   const imageIssue = imageDataIssue(image);
   if (imageIssue) return res.status(400).json({ error: imageIssue });
   const editedFlag = dialect === "postgres" ? true : 1;
@@ -382,7 +383,7 @@ app.post("/api/auth/avatar", requireWriteOrigin, requireUser, async (req, res) =
 
 app.post("/api/auth/highlights", requireWriteOrigin, requireUser, async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
-  const image = typeof req.body?.image === "string" ? req.body.image : "";
+  const image = normalizeImageData(typeof req.body?.image === "string" ? req.body.image : "");
   const imageIssue = imageDataIssue(image);
   if (imageIssue) return res.status(400).json({ error: imageIssue });
   const existing = await loadHighlights(req.user.id);
@@ -822,6 +823,9 @@ app.get("/admin", (_req, res) => {
 app.use(express.static(path.join(__dirname, "public"), { index: "index.html", extensions: ["html"] }));
 
 app.use((err, _req, res, _next) => {
+  if (err?.type === "entity.too.large" || err?.status === 413 || err?.statusCode === 413) {
+    return res.status(413).json({ error: "image_too_large" });
+  }
   console.error(err);
   res.status(500).json({ error: "server_error" });
 });
